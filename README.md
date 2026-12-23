@@ -1,0 +1,64 @@
+# Krikbuzz Live — v0.13.0
+Original cricket social networking platform based on the 42-feature master brief. This is a development source release.
+
+## Deploy on Render
+
+Start with [the Render deployment guide](docs/RENDER.md). The root render.yaml provisions paid services for staging. Review costs, set the six deployment values and verify the live feed before launch.
+
+
+## Quick start (Windows)
+1. Install Docker Desktop (Linux containers/WSL2) and start it.
+2. Extract the ZIP, open the krikbuzz-live directory and run **setup.bat**. It creates/opens .env; it preserves an existing .env.
+3. Follow [Supabase and Google setup](docs/SUPABASE-GOOGLE.md): create the Supabase project, enable Google OAuth, configure callback URLs, and set database URL, project URL, publishable key and authorized administrator email in .env.
+4. Set SPORTMONKS_API_TOKEN in .env or use configure-cricket.bat. The default is real data; no fake scores are generated when credentials are absent.
+5. Run **run-app.bat**. Docker builds the apps, starts Redis, applies Prisma migrations to Supabase PostgreSQL, starts the API and website and waits for health checks.
+6. Fan website: http://localhost:3000. Separate administrator dashboard: http://localhost:3000/admin. API health: http://localhost:4000/health.
+7. Sign in with Google. Configure the server admin allowlist with configure-admin.bat or .env. See [admin access and product management](docs/ADMIN-SETUP.md).
+8. Run stop-app.bat to stop only local services. Supabase data persists remotely.
+
+For Linux/macOS use ./setup.sh and ./run-app.sh after configuring .env.
+
+## Included
+- Next.js frontend, NestJS REST API/Socket.IO, Prisma/Supabase PostgreSQL, Redis.
+- Live, upcoming and past real cricket fixtures and details; scorecards, provider status, event replay, commentary, lineup and result when the provider supplies them. 30 days before/after today by default, configurable (1–90 days), subject to API plan, page limit and availability.
+- Separate administrator route: add reward items, fixed integer points prices, stock, enable/disable, edit catalogue, manage redemption orders, user/community/prediction controls and audit.
+- Points-only reward store with transactional stock and point deduction and stored price at purchase. No cash purchases. Physical fulfillment remains manual.
+- The remaining 42 approved areas are retained with differing completion levels. See [feature tracker](docs/FEATURES.md).
+- Explicit simulator mode is retained for development only; real mode never substitutes simulation for unavailable data. Real-match prediction entry remains closed without trusted provider cutoff signals. Do not run demo mode against your live rewards database.
+- AI and push integrations require their separate credentials. Mobile WebView source is included, not verified native OAuth or store-ready binaries.
+
+## Troubleshooting
+- Check Docker is running and ports 3000/4000 are free.
+- Logs: docker compose logs --tail=100 api web redis
+- DB failure: use Supabase session pooler with correct password, private schema, SSL and reachable connection.
+- Login failure: ensure authorized origins, exact callback URL, enabled Google provider/test account and project publishable key. Rebuild after changing public variables.
+- No match data: verify the Sportmonks token, plan, sync status and coverage. Data is not fabricated.
+- Admin denial: check ADMIN_EMAILS on the server and restart. Do not share secrets.
+- See docs/SUPABASE-GOOGLE.md for upgrading existing data, docs/REAL-DATA.md for provider details, and docs/PRODUCTION.md for unverified scaling targets.
+
+## Development
+Node 22+, npm ci, npm run build. For a Dockerless launch supply environment variables to both processes (DATABASE_URL, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, ADMIN_EMAILS, REDIS_URL, SPORTMONKS_API_TOKEN and NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, NEXT_PUBLIC_API_URL). Run Prisma migrate deploy in apps/api, then npm run start -w @krikbuzz/api and npm run dev -w @krikbuzz/web. Root .env is read by Compose, not automatically loaded by each workspace.
+Unit test source is included; npm test. The smoke test needs a disposable demo database and an already signed-in fan token (SMOKE_FAN_TOKEN); do not use it with a production database. No live service or production scale tests are claimed. See docs/VALIDATION.md.
+
+One million concurrent users and sub-second delivery are engineering targets, not verified capabilities.
+
+## Scorecard improvements
+See [Full real-data scorecard](docs/SCORECARD.md). Existing users can copy their private .env to a fresh extracted directory and run run-app.bat to rebuild. Do not delete your Supabase database.
+
+## Mobile match centre
+Select a match to view Scorecard, Overs, Commentary, Partnerships, Squads or Replay. Mobile bottom navigation exposes the existing community, rewards, schedule and more sections. See docs/SCORECARD.md for coverage limitations.
+
+## Authentication responsiveness
+See docs/AUTH-PERFORMANCE.md. Existing credentials and database require no migration. Production builds are required to benefit from Next.js route prefetching.
+
+## Faster live score delivery
+- Read [live delivery and latency](docs/LIVE-LATENCY.md). Set SPORTMONKS_POLL_MS=2500 in your existing .env (the previous version used 10000). Confirm the provider quota before lowering it further.
+
+## v0.9: both-team scoreboard and admin control centre
+Live and schedule views show both teams, available innings/overs and provider result/status in a responsive two-column layout. Team logos are provider supplied; initials appear if missing. The separate admin route includes Products, Orders, Platform updates and Management. The new migration preserves existing products and redemption history. Stop the old app, back up the database, copy your existing private .env to the new release and run run-app.bat, then configure-admin.bat if required. See docs/ADMIN-SETUP.md.
+
+## v0.10 live delivery
+See [score delivery, push configuration and measurement](docs/DELIVERY.md). Live scores now reach the match list as well as the selected game. Recent delivery chips and commentary can arrive before database replay. Default provider polling remains 2.5 seconds. A guaranteed one-second service has not been demonstrated.
+
+## v0.11 score speed
+The first request now fetches fixture summaries. Detailed live requests run separately when scores change. See docs/SPEED.md. Windows owners can use configure-live-speed.bat with the actual plan limits before run-app.bat. No new database migration is required for this upgrade from v0.10.

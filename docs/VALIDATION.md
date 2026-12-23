@@ -1,0 +1,42 @@
+# v0.2.0 validation
+The user explicitly requested additional features without testing. Therefore this update was packaged as source code only. No new compilation, unit test, runtime, Windows launch, integration, mobile-device, provider, browser or load test was performed. Previous v0.1 builds and four unit tests do not validate this release. No claim of guaranteed startup, full feature correctness, one-million concurrent users or sub-second delivery is made. Fresh environment install and database migrations are required. AI and push credentials are optional but needed for corresponding connected capabilities.
+
+## v0.3
+Prisma client generation and NestJS TypeScript build passed. Next.js production build/type checking passed. No unit/integration tests or live API calls with a real provider token were run. No Docker/Windows startup verification or load test. Provider field mapping is based on public documentation and remains to be exercised using an authorized Sportmonks cricket token. The user must configure their own token; a successful build does not confirm actual provider account entitlements or successful live data ingestion.
+
+## v0.4
+Prisma client generation, NestJS TypeScript compilation and Next.js production build/type checking passed. No unit, runtime, Google OAuth, Supabase migration, Sportmonks, Docker/Windows, mobile or load tests were run. Compile success is not proof of end-to-end operation. Configure real credentials before use.
+
+## v0.5
+Backend and frontend builds passed; three focused synthetic scorecard unit checks passed. No live provider credentials, runtime Docker, browser, Windows or scalability validation. No fake score fixture is exposed by the application.
+
+## v0.6
+API and Next.js production builds passed. All 11 backend unit tests passed (synthetic input only). No real API token, native mobile, device/browser visual test, Docker/Windows runtime or load tests performed. Real data and partnership coverage remain provider-dependent.
+
+## v0.7
+Frontend and backend compilation passed. All 15 backend unit tests passed, including 4 mocked authorization cases. No real Google/Supabase credentials, browser interaction, actual OAuth timing or Windows deployment tests were performed. Auth responsiveness is optimized but not benchmarked end to end.
+
+## v0.8
+Prisma generation and backend build passed. Backend and frontend TypeScript checks passed. All 17 backend unit tests and both new frontend score-merge tests passed using synthetic test fixtures only. No real Google/SerpApi, Sportmonks, Supabase or user credentials were exercised, and no Windows/Docker launch, real-match timing, mobile-device, Redis integration or production audience load benchmark was executed. Do not infer sub-second live data freshness from unit test results.
+
+## v0.9
+Prisma generation and NestJS production TypeScript build passed. Next.js production build, including TypeScript checks and static page generation, passed. All 23 backend unit tests and all 5 frontend unit tests passed using synthetic/mock data. These include administrator email/UUID authorization, rejection of non-Google accounts, product validation, stale inventory edit rejection, both-team summary and missing-score handling. No real Supabase account, live cricket feed, Google OAuth, Windows helper execution, Docker runtime, migration against a live database, user device visual inspection or load/latency benchmark was performed. End-to-end admin access requires applying the migration and configuring the owner's real authorized account.
+
+## v0.10
+API TypeScript compilation and Next production build passed. 25 API tests and 6 web tests passed. Local gateway benchmark using 100 connected clients and 20 synthetic updates delivered 2000/2000. Median 14.75 ms, p95 44.33 ms, p99 67.95 ms, maximum 74.46 ms. This was gateway emit to Node client receipt on the same machine. It excludes provider publication, HTTP ingestion, Redis, PostgreSQL, internet transport and UI paint. No live credentials, real feed comparison test, Docker deployment, mobile or million-user validation was available. The push workflow was unit tested with mocked publication and persistence.
+
+## v0.11
+API TypeScript and Next.js production builds passed. 27 backend and 7 web unit tests passed. Synthetic delayed-detail test verified that a later headline is distributed while the first full request is unresolved. The local Socket.IO gateway benchmark delivered 2000/2000 frames across 100 clients, p95 20.13 ms, maximum 27.77 ms. No vendor response time, Redis, database, mobile network or rendering was included in this benchmark. No Windows script execution, live vendor credentials, scale test or direct Cricbuzz comparison was available.
+
+## v0.12.0 Render staging release
+
+- The Blueprint passed local validation against https://render.com/schema/render.yaml.json and shell syntax checks. The referenced service types and variable names were cross-checked.
+- Clean npm ci with dev dependencies and production API compilation succeeded. Prisma validated the schema. All six migrations applied to local PostgreSQL, and a second deploy found no pending migrations.
+- The Next.js production build used test public environment values. The production web start command served /, /admin and /auth/callback with HTTP 200 on a custom PORT. The test API host appeared in the compiled browser bundles.
+- 31 server and 7 web tests passed. A local worker, Redis, PostgreSQL and two API processes ran with synthetic provider responses injected outside the application. The same score message arrived on both API instances. A new connection retrieved a snapshot and a later message. This check uncovered a startup race which was fixed by waiting for Redis readiness.
+- Running node tests/fanout.cjs 500 on loopback delivered 10,000 of 10,000 synthetic messages in order. The observed p50 was 19.82 ms, p95 47.31 ms, p99 96.97 ms and maximum 100.71 ms. This short single-process benchmark bypasses the provider, database, Redis, remote networks and screen rendering.
+- No Render deployment, real Supabase account, Google OAuth exchange, paid feed, public internet latency, full match, failover, production throughput or million-client test was performed. Use the staging checks and capacity gates in RENDER.md.
+
+## v0.13.0
+
+Production web and API builds succeeded. 34 API and 9 web tests passed. A local run used PostgreSQL, Redis, Next.js, NestJS and test HTTP responses for Supabase identity and chat completions. Checks passed for profile defaults and persistence, reminder creation/list/deletion, upcoming match lookup, AI response parsing, admin overview, fan denial, product creation, editing, storefront price and announcement visibility. Tests covered AI limits, malformed JSON and provider failures. Real OAuth, provider availability, native clients, Windows Docker, hosted Render and browser interactions remain unverified.

@@ -1,0 +1,114 @@
+import {isApi,isWorker,PublicReads} from './runtime';
+import { Injectable, OnModuleInit, OnModuleDestroy, Logger, Controller, Get, Param, Query, NotFoundException, BadRequestException } from '@nestjs/common';
+import { WebSocketGateway, WebSocketServer, SubscribeMessage, ConnectedSocket, MessageBody } from '@nestjs/websockets';
+import { Server, Socket } from 'socket.io';
+import Redis from 'ioredis';
+import { Db,lockMatch,lockUser } from './db';
+import { FastScoreService,scoreChannel } from './fast-score';
+import { SportmonksService } from './sportmonks';
+import { cricketMode,matchSource } from './data-mode';
+import { AuthService } from './auth';
+import { Prisma } from '@prisma/client';
+import { advance,drawOutcome,initialScore,BALL_INTERVAL,predictionPoints,overOutcome,MAX_BALLS } from './engine';
+import type { Outcome, Score } from '@krikbuzz/contracts';
+const channel='krikbuzz:ball';
+const communityChannel='krikbuzz:community';
+const origins=(process.env.WEB_ORIGINS||'http://localhost:3000').split(',').map(s=>s.trim());
+@WebSocketGateway({maxHttpBufferSize:32768,cors:{origin:origins}})
+export class LiveGateway{
+ @WebSocketServer() server!:Server;
+ constructor(private db:Db,private auth:AuthService,private fast:FastScoreService){}
+ @SubscribeMessage('score-list')async listLive(@ConnectedSocket() socket:Socket){await socket.join('score-list');return {ok:true};}
+ @SubscribeMessage('leave-score-list')async leaveList(@ConnectedSocket() socket:Socket){await socket.leave('score-list');}
+ private reads=new PublicReads();
+ @SubscribeMessage('clock')clock(){return Date.now();}
+ @SubscribeMessage('watch')async watch(@ConnectedSocket() socket:Socket,@MessageBody() data:unknown){
+  if(Date.now()-(socket.data.lastWatch||0)<500)return {error:'Too many watch requests'};socket.data.lastWatch=Date.now();
+  if(!data||typeof data!=='object'||typeof (data as any).matchId!=='string')return {error:'Invalid match'};
+  const id=(data as any).matchId as string;
+  if(!id||id.length>100)return {error:'Invalid match'};
+  const cached=matchSource()==='sportmonks'?await this.reads.read('latest:'+id,40,()=>this.fast.latest(id)):null;
+  if(!cached&&!await this.reads.read('valid:'+id,2000,async()=>this.db.match.findFirst({where:{id,source:matchSource()},select:{id:true}})))return {error:'Unknown match'};
+  for(const room of socket.rooms)if(room.startsWith('match:'))await socket.leave(room);
+  await socket.join('match:'+id);return {ok:true,snapshot:matchSource()==='sportmonks'?await this.reads.read('joined:'+id,1,()=>this.fast.latest(id)):null};
+ }
+ @SubscribeMessage('watch-chat')async chat(@ConnectedSocket() socket:Socket,@MessageBody() data:{room:string;token:string}){
+  try{const user=await this.auth.authenticate('Bearer '+data.token);const id=data.room||'global';if(typeof id!=='string'||id.length>100)return {error:'Invalid room'};
+   if(id!=='global'){const room=await this.db.communityItem.findUnique({where:{id}});if(!room||!['room','club'].includes(room.kind))return {error:'Unknown room'};if(room.ownerId!==user.id&&!await this.db.fanAction.findUnique({where:{userId_kind_target:{userId:user.id,kind:'join',target:id}}}))return {error:'Join required'};}
+   for(const room of socket.rooms)if(room.startsWith('chat:'))await socket.leave(room);await socket.join('chat:'+id);return {ok:true};
+  }catch{return {error:'Unauthorized'};}
+ }
+ chatChanged(room:string){this.server?.to('chat:'+room).emit('chat-changed');}
+ scoreChanged(packet:any){this.server?.to('match:'+packet.matchId).to('score-list').emit('score-update',packet);}
+ broadcast(event:any){this.server?.to('match:'+event.matchId).emit('ball',event);}
+}
+@Injectable()
+export class LiveService implements OnModuleInit,OnModuleDestroy{
+ private timer?:NodeJS.Timeout;private running=false;private log=new Logger(LiveService.name);
+ private pub=new Redis(process.env.REDIS_URL||'redis://localhost:6379',{maxRetriesPerRequest:1,enableOfflineQueue:false});
+ private sub=new Redis(process.env.REDIS_URL||'redis://localhost:6379',{maxRetriesPerRequest:1});
+ constructor(private db:Db,private gateway:LiveGateway){}
+ async onModuleInit(){
+  this.pub.on('error',e=>this.log.warn(e.message));this.sub.on('error',e=>this.log.warn(e.message));
+  this.sub.on('message',(topic,message)=>{try{if(topic===communityChannel)this.gateway.chatChanged(message);else if(topic===scoreChannel){if(cricketMode()==='real')this.gateway.scoreChanged(JSON.parse(message));}else this.gateway.broadcast(JSON.parse(message));}catch(e){this.log.warn(String(e));}});
+  if(!isWorker())await this.sub.subscribe(channel,communityChannel,scoreChannel);
+  if(isApi())return;
+  if(cricketMode()==='demo')for(const [id,name,a,b] of [['demo-1','Metro Cup','Mumbai Mariners','Chennai Kingsmen'],['demo-2','Coastal Cup','Vizag Waves','Kochi Falcons']]){
+    await this.db.match.upsert({where:{id},update:{},create:{id,name,teamA:a,teamB:b,score:initialScore(id,a,b) as unknown as Prisma.InputJsonValue,nextBallAt:new Date(Date.now()+BALL_INTERVAL)}});
+  }
+  this.timer=setInterval(()=>void this.tick(),200);
+ }
+ async publishChat(room:string){try{await this.pub.publish(communityChannel,room);}catch{this.gateway.chatChanged(room);}}
+ async onModuleDestroy(){if(this.timer)clearInterval(this.timer);while(this.running)await new Promise(r=>setTimeout(r,50));this.pub.disconnect();this.sub.disconnect();}
+ async tick(){if(this.running)return;this.running=true;try{
+  const due=cricketMode()==='demo'?await this.db.match.findMany({where:{source:'demo',paused:false,completedAt:null,nextBallAt:{lte:new Date()},OR:[{startsAt:null},{startsAt:{lte:new Date()}}]},select:{id:true}}):[];
+  for(const match of due){
+    const event=await this.db.$transaction(async tx=>{
+      await lockMatch(tx,match.id);const m=await tx.match.findUniqueOrThrow({where:{id:match.id}});
+      if(m.source!=='demo'||m.paused||m.completedAt||(m.startsAt&&m.startsAt.getTime()>Date.now())||m.nextBallAt.getTime()>Date.now())return null;
+      const outcome=drawOutcome(),next=new Date(Date.now()+BALL_INTERVAL);
+      const score={...advance(m.score as unknown as Score,outcome,m.teamA,m.teamB),nextBallAt:next.toISOString()};
+      const event=await tx.ballEvent.create({data:{matchId:m.id,sequence:score.sequence,outcome,score:score as unknown as Prisma.InputJsonValue}});
+      const pending=await tx.prediction.findMany({where:{matchId:m.id,sequence:score.sequence,points:null},orderBy:{userId:'asc'}});
+      for(const p of pending){await lockUser(tx,p.userId);const delta=predictionPoints(p.outcome as Outcome,outcome);await tx.prediction.update({where:{id:p.id},data:{actual:outcome,points:delta}});await tx.ledger.create({data:{userId:p.userId,kind:'PREDICTION',reference:'prediction:'+p.id,delta}});await tx.user.update({where:{id:p.userId},data:{points:{increment:delta}}});}
+      if(score.completedOver){
+        const o=score.completedOver,actual=overOutcome(o.runs);
+        const pendingOver=await tx.overPrediction.findMany({where:{matchId:m.id,game:o.game,innings:o.innings,over:o.over,points:null},orderBy:{userId:'asc'}});
+        for(const p of pendingOver){await lockUser(tx,p.userId);const delta=p.outcome===actual?10:-3;await tx.overPrediction.update({where:{id:p.id},data:{actual,points:delta}});await tx.ledger.create({data:{userId:p.userId,kind:'PREDICTION',reference:'over:'+p.id,delta}});await tx.user.update({where:{id:p.userId},data:{points:{increment:delta}}});}
+      }
+      await tx.eventOutbox.create({data:{id:event.id,matchId:m.id,sequence:event.sequence,payload:JSON.parse(JSON.stringify(event))}});
+      await tx.match.update({where:{id:m.id},data:{sequence:score.sequence,score:score as unknown as Prisma.InputJsonValue,nextBallAt:next,...(!m.repeat&&score.status==='COMPLETE'?{completedAt:new Date()}:{})}});
+      return event;
+    },{timeout:15000});
+    if(event){/* Durable outbox is drained below. */}
+  }
+  const unsent=await this.db.eventOutbox.findMany({where:{publishedAt:null,...(cricketMode()==='real'?{matchId:{startsWith:'sm-'}}:{matchId:{not:{startsWith:'sm-'}}})},orderBy:{createdAt:'asc'},take:100});
+  for(const item of unsent){try{await this.pub.publish(channel,JSON.stringify(item.payload));await this.db.eventOutbox.update({where:{id:item.id},data:{publishedAt:new Date()}});}catch(e){this.gateway.broadcast(item.payload);this.log.warn('Outbox publish deferred');break;}}
+ }catch(e){this.log.error(String(e));}finally{this.running=false;}}
+}
+@Controller('matches')
+export class MatchController{
+ constructor(private db:Db,private provider:SportmonksService){}
+ private listing?:{expires:number;rows:Promise<unknown>};
+ @Get()list(@Query('compact')compact?:string){
+  const fetchRows=()=>this.db.match.findMany({where:{source:matchSource()},orderBy:[{completedAt:'desc'},{startsAt:'asc'}]});
+  if(compact!=='1')return fetchRows();
+  if(this.listing&&this.listing.expires>Date.now())return this.listing.rows;
+  const rows=fetchRows().then(ms=>ms.map(m=>{
+   const {inningsDetails,batters,bowlers,lineup,...score}=m.score as unknown as Score;
+   return {...m,score};
+  }));
+  this.listing={expires:Date.now()+1000,rows};return rows;
+ }
+ @Get('schedule')async schedule(){const matches=await this.db.match.findMany({where:{source:matchSource()},orderBy:{startsAt:'asc'}});const completed=cricketMode()==='demo'?await this.db.ballEvent.findMany({where:{match:{source:'demo'},score:{path:['status'],equals:'COMPLETE'}},orderBy:{createdAt:'desc'},take:100}):[];return {matches,completed};}
+ private reads=new PublicReads();
+ @Get(':id')async one(@Param('id') id:string){return this.reads.read('card:'+id,400,async()=>{const m=await this.db.match.findFirst({where:{id,source:matchSource()}});if(!m)throw new NotFoundException('Match not found');this.provider.requestDetail(id);return m;});}
+ @Get(':id/events')async events(@Param('id') id:string,@Query('after') after='0',@Query('tail') tail?:string){
+  const n=Number(after);if(!Number.isSafeInteger(n)||n<0)throw new BadRequestException('Invalid cursor');
+  return this.reads.read(JSON.stringify([id,n,tail==='1']),300,async()=>{
+  if(!await this.db.match.findFirst({where:{id,source:matchSource()},select:{id:true}}))throw new NotFoundException('Match not found');
+  if(tail==='1'){const data=await this.db.ballEvent.findMany({where:{matchId:id},orderBy:{sequence:'desc'},take:30});return data.reverse();}
+  return this.db.ballEvent.findMany({where:{matchId:id,sequence:{gt:n}},orderBy:{sequence:'asc'},take:200});
+  });
+ }
+}

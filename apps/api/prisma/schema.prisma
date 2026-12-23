@@ -1,0 +1,217 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+}
+enum Role {
+  FAN
+  ADMIN
+}
+model User {
+  id String @id @default(cuid())
+  email String @unique
+  authSubject String? @unique
+  name String
+  passwordHash String
+  role Role @default(FAN)
+  points Int @default(0)
+  suspended Boolean @default(false)
+  createdAt DateTime @default(now())
+  predictions Prediction[]
+  orders Redemption[]
+  ledger Ledger[]
+}
+model Match {
+  id String @id
+  name String
+  source String @default("demo")
+  providerState String?
+  lastSyncedAt DateTime?
+  teamA String
+  teamB String
+  paused Boolean @default(false)
+  startsAt DateTime?
+  repeat Boolean @default(true)
+  completedAt DateTime?
+  sequence Int @default(0)
+  score Json
+  nextBallAt DateTime @default(now())
+  events BallEvent[]
+  predictions Prediction[]
+}
+model BallEvent {
+  id String @id @default(cuid())
+  matchId String
+  match Match @relation(fields:[matchId], references:[id])
+  sequence Int
+  outcome String
+  providerBallId String?
+  eventKind String @default("DELIVERY")
+  score Json
+  createdAt DateTime @default(now())
+  @@unique([matchId, sequence])
+}
+model Prediction {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields:[userId], references:[id])
+  matchId String
+  match Match @relation(fields:[matchId], references:[id])
+  sequence Int
+  outcome String
+  actual String?
+  points Int?
+  createdAt DateTime @default(now())
+  @@unique([userId,matchId,sequence])
+  @@index([matchId,sequence])
+}
+model Reward {
+  id String @id @default(cuid())
+  name String
+  description String
+  cost Int
+  stock Int
+  category String @default("Cricket")
+  imageUrl String @default("")
+  version Int @default(0)
+  active Boolean @default(true)
+  orders Redemption[]
+}
+model Redemption {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields:[userId], references:[id])
+  rewardId String
+  reward Reward @relation(fields:[rewardId], references:[id])
+  requestId String
+  cost Int
+  status String @default("PENDING")
+  createdAt DateTime @default(now())
+  @@unique([userId,requestId])
+}
+model Ledger {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields:[userId], references:[id])
+  reference String @unique
+  delta Int
+  kind String
+  createdAt DateTime @default(now())
+}
+model Audit {
+  id String @id @default(cuid())
+  actorId String
+  action String
+  target String
+  createdAt DateTime @default(now())
+}
+
+model CommunityItem {
+  id String @id @default(cuid())
+  kind String
+  ownerId String
+  ownerName String
+  parentId String?
+  body Json
+  createdAt DateTime @default(now())
+  @@index([kind, createdAt])
+  @@index([parentId])
+}
+model FanAction {
+  id String @id @default(cuid())
+  userId String
+  kind String
+  target String
+  value String
+  createdAt DateTime @default(now())
+  @@unique([userId, kind, target])
+  @@index([kind,target])
+}
+
+model OverPrediction {
+  id String @id @default(cuid())
+  userId String
+  matchId String
+  game Int
+  innings Int
+  over Int
+  outcome String
+  actual String?
+  points Int?
+  createdAt DateTime @default(now())
+  @@unique([userId, matchId, game, innings, over])
+  @@index([matchId, game, innings, over, points])
+}
+model EventOutbox {
+  id String @id
+  matchId String
+  sequence Int
+  payload Json
+  publishedAt DateTime?
+  notifiedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([publishedAt, createdAt])
+}
+model FanReminder {
+  id String @id @default(cuid())
+  userId String
+  matchId String
+  kind String
+  dueAt DateTime
+  sent Boolean @default(false)
+  @@unique([userId, matchId, kind, dueAt])
+  @@index([sent,dueAt])
+}
+model FanNotification {
+  id String @id @default(cuid())
+  userId String
+  key String
+  title String
+  detail String
+  read Boolean @default(false)
+  createdAt DateTime @default(now())
+  @@unique([userId,key])
+  @@index([userId,createdAt])
+}
+model FanProfile {
+  userId String @id
+  bio String @default("")
+  favoriteTeam String @default("")
+  favoritePlayer String @default("")
+  wickets Boolean @default(true)
+  smart Boolean @default(true)
+}
+
+model FanPushSubscription {
+  endpoint String @id
+  userId String
+  data Json
+  @@index([userId])
+}
+
+model AICommentary {
+  eventId String @id
+  matchId String
+  sequence Int
+  text String
+  createdAt DateTime @default(now())
+  @@index([matchId, sequence])
+}
+
+model ProviderDelivery {
+  matchId String
+  providerBallId String
+  fingerprint String
+  eventId String
+  @@id([matchId,providerBallId])
+}
+
+model PlatformUpdate {
+  id String @id
+  title String
+  message String
+  active Boolean @default(false)
+  updatedAt DateTime @updatedAt
+}

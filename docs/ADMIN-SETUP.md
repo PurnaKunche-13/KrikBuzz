@@ -1,0 +1,34 @@
+# Admin control centre — v0.9
+## Fix "Administrator access required"
+The screenshot's 403 means the authenticated user was rejected by the server's administrator guard. It does not by itself establish whether the email is missing, Google identity metadata is incomplete, or the account is suspended. The updated /admin screen shows the authenticated account's email and explains allowlist/verification failures. No fan can grant itself admin privileges through a browser.
+
+### Windows upgrade (preserve your existing data)
+1. Stop the old local app (run stop-app.bat from the existing project). Back up your database and private .env file.
+2. Extract the new ZIP to a new folder and copy only your original .env into the new krikbuzz-live project. Do not copy node_modules or replace/reset the Supabase database. If you have no .env, run setup.bat and configure Supabase, Google OAuth and cricket API.
+3. Start Docker Desktop. Run run-app.bat. Prisma migrations add category/photo/version fields and a platform-update table without deleting existing products, redemption orders or points.
+4. Open http://localhost:3000/admin and sign in using your own Google account. If access is rejected, note the exact email displayed.
+5. Run configure-admin.bat in the **new** project folder. Enter that email, then press Enter at the optional UUID prompt unless the access diagnostic says Google email verification metadata was not confirmed. Confirm YES. It adds the email, keeps existing allowlist entries, and recreates the API service using .env.
+6. Click Retry access. A verified administrator is promoted on the next authenticated request. If necessary sign out and sign in again. If there is a suspension error, the account must be reviewed by the project owner; the allowlist does not override suspensions.
+
+Manual alternative:
+```
+ADMIN_EMAILS=your-exact-google-email@example.com
+ADMIN_USER_IDS=
+```
+Use comma-separated exact emails for more than one administrator. Edit privately and run run-app.bat. Do not use a wildcard, public admin password, a client-side role, or disable RBAC.
+
+### Optional immutable subject allowlist
+If Supabase returns a confirmed account and linked Google identity but does not supply matching verified Google identity email metadata, the normal email route refuses admin access. The project owner may independently verify their **own** Supabase Authentication > Users account (email, project and Google identity) and copy its unique **User UID**. Add that UUID to ADMIN_USER_IDS in the server .env, or use the optional configure-admin.bat prompt. Do not use IDs supplied by another person; authorizing an ID grants that Auth account administrator access. A valid Supabase session, confirmed email and linked Google identity are still required. Never share API keys, OAuth secrets or database passwords. Remove revoked admins from both allowlists and recreate the API service; the stored role is recalculated per authenticated request.
+
+If both allowlists are empty, all otherwise valid users are fans; no administrator is silently seeded. Keep only Google authentication enabled for this app. The backend has no endpoint to grant oneself administrator privileges. The diagnostic is only accessible to the authenticated account and does not disclose other authorized accounts.
+
+## Dashboard
+- **Overview:** recent user/order metrics and catalogue counts.
+- **Products:** add products, category, description, optional HTTPS image URL, fixed positive integer points price, available stock, active/hidden. Search and filter, edit existing products. A hidden item remains in order history. No cash. The image URL is only displayed in a browser, not fetched server-side. Active real-catalogue products appear on the fan reward store; demo items are excluded in real mode.
+- **Orders:** latest 100 redemption orders with original points cost; mark pending orders fulfilled after physical delivery. Automatic shipping is not provided.
+- **Platform updates:** publish/hide a persistent announcement or feature release note on the fan website. The fan website polls the public update endpoint once per minute. This is content management, not an arbitrary source-code deployment or remote command runner.
+- **Management:** the existing controls for provider fixtures or simulator, users, moderation, predictions, and audit history.
+- Price and stock edits are validated server-side. Concurrent redemptions increment a version; stale product edits fail with a conflict, rather than overwriting changed stock. Cancel the old form, refresh the catalogue and reopen the latest item. Existing orders retain original redeemed cost.
+
+## Verification and limits
+Local unit tests check role decisions, catalogue validation and stale edits; TypeScript build checks do not prove your Google/Supabase configuration. Run the new script and retry with your real account. Production auth/session, Windows script execution, migration against your database, provider API logos and performance were not verified.

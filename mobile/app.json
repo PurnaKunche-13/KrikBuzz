@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "Krikbuzz Live",
+    "slug": "krikbuzz-live",
+    "version": "0.3.0",
+    "orientation": "portrait",
+    "android": {
+      "package": "com.krikbuzz.live"
+    },
+    "ios": {
+      "bundleIdentifier": "com.krikbuzz.live",
+      "supportsTablet": true
+    },
+    "scheme": "krikbuzz"
+  }
+}
