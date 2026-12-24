@@ -13,6 +13,21 @@ import { parse,uniqueError } from './security';
 export class PredictionController{
  constructor(private db:Db){}
  @Get() history(@Req() req:AuthRequest){return this.db.prediction.findMany({where:{userId:req.user.id},orderBy:{createdAt:'desc'},take:100});}
+ @Get('wallet')async wallet(@Req() req:AuthRequest){
+ const userId=req.user.id;const now=new Date(),today=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate())),week=new Date(today.getTime()-((today.getUTCDay()+6)%7)*86400000);
+ const [user,earned,daily,weekly,redeemed,prediction,bonus,history,correct,incorrect]=await this.db.$transaction([
+ this.db.user.findUniqueOrThrow({where:{id:userId},select:{points:true}}),
+ this.db.ledger.aggregate({where:{userId,delta:{gt:0}},_sum:{delta:true}}),
+ this.db.ledger.aggregate({where:{userId,delta:{gt:0},createdAt:{gte:today}},_sum:{delta:true}}),
+ this.db.ledger.aggregate({where:{userId,delta:{gt:0},createdAt:{gte:week}},_sum:{delta:true}}),
+ this.db.redemption.aggregate({where:{userId},_sum:{cost:true}}),
+ this.db.ledger.aggregate({where:{userId,kind:'PREDICTION',delta:{gt:0}},_sum:{delta:true}}),
+ this.db.ledger.aggregate({where:{userId,kind:'BONUS',delta:{gt:0}},_sum:{delta:true}}),
+ this.db.ledger.findMany({where:{userId},orderBy:{createdAt:'desc'},take:100}),
+ this.db.prediction.count({where:{userId,points:{gt:0},actual:{not:'VOID'}}}),
+ this.db.prediction.count({where:{userId,points:{lte:0},actual:{not:'VOID'}}})]);
+ return {available:user.points,lifetime:earned._sum.delta??0,today:daily._sum.delta??0,weekly:weekly._sum.delta??0,redeemed:redeemed._sum.cost??0,prediction:prediction._sum.delta??0,bonus:bonus._sum.delta??0,accuracy:correct+incorrect?100*correct/(correct+incorrect):null,history};
+ }
  @Get('overs')overHistory(@Req() req:AuthRequest){return this.db.overPrediction.findMany({where:{userId:req.user.id},orderBy:{createdAt:'desc'},take:100});}
  @Post('overs')async over(@Req() req:AuthRequest,@Body() body:unknown){
  const p=parse(z.object({matchId:z.string(),sequence:z.number().int().positive(),outcome:z.enum(['UNDER_6','6_TO_11','12_PLUS'])}),body);

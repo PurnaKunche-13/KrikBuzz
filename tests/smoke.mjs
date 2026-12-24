@@ -35,7 +35,7 @@ try{
  assert(prediction,'Could not enter prediction window');
  await wait(4000);
  const history=await req('/predictions','GET',undefined,token);
- const scored=history.find(p=>p.id===prediction.id);assert(scored&&[10,-3].includes(scored.points));
+ const scored=history.find(p=>p.id===prediction.id);assert(scored&&[0,10,20,30,40,50,60].includes(scored.points));
  const ledger=await req('/rewards/ledger','GET',undefined,token);
  assert.equal(ledger.filter(l=>l.reference==='prediction:'+prediction.id).length,1);
  const me=await req('/auth/me','GET',undefined,token);assert.equal(me.points,scored.points);

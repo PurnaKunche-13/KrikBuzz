@@ -67,7 +67,7 @@ export class CommunityController{
  return this.db.fanAction.upsert({where:{userId_kind_target:{userId:req.user.id,kind:p.kind,target:p.target}},create:{...p,userId:req.user.id},update:{value:p.value}});
  }
  @Get('counts')async counts(@Query('target') target:string){return this.db.fanAction.groupBy({by:['kind','value'],where:{target,kind:{in:['like','vote','reaction']}},_count:true});}
- @Get('trophies')@UseGuards(AuthGuard)async trophies(@Req() req:AuthRequest){const wins=await this.db.prediction.count({where:{userId:req.user.id,points:10}})+await this.db.overPrediction.count({where:{userId:req.user.id,points:10}});const correct=await this.db.fanAction.count({where:{userId:req.user.id,kind:'quiz',value:'correct'}});return [{name:'First prediction win',earned:wins>=1},{name:'Cricket expert',earned:wins>=10},{name:'Quiz champion',earned:correct>=3}];}
+ @Get('trophies')@UseGuards(AuthGuard)async trophies(@Req() req:AuthRequest){const wins=await this.db.prediction.count({where:{userId:req.user.id,points:{gt:0}}})+await this.db.overPrediction.count({where:{userId:req.user.id,points:{gt:0}}});const correct=await this.db.fanAction.count({where:{userId:req.user.id,kind:'quiz',value:'correct'}});return [{name:'First prediction win',earned:wins>=1},{name:'Cricket expert',earned:wins>=10},{name:'Quiz champion',earned:correct>=3}];}
  @Get('profile')@UseGuards(AuthGuard)async profile(@Req() req:AuthRequest){
   return await this.db.fanProfile.findUnique({where:{userId:req.user.id}})??{bio:'',favoriteTeam:'',favoritePlayer:'',wickets:true,smart:true};
  }

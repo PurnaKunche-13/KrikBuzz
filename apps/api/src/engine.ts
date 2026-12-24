@@ -49,6 +49,7 @@ export function advance(prev:Score,outcome:Outcome,teamA:string,teamB:string):Sc
   const note=s.status==='COMPLETE'?(s.runs>=s.target!?teamB+' won by '+(10-s.wickets)+' wickets':s.runs===s.target!-1?'Match tied':teamA+' won by '+(s.target!-1-s.runs)+' runs'):undefined;
   return {...s,lineage,note,batters,bowlers,striker,nonStriker,sequence:seq,lastOutcome:outcome,commentary:batter.name+' faces '+bowler.name+'. '+descriptions[outcome]};
 }
-export function predictionPoints(predicted:Outcome,actual:Outcome){return predicted===actual?10:-3;}
+export const BALL_REWARDS: Partial<Record<Outcome,number>>={DOT:10,ONE:10,TWO:20,THREE:50,FOUR:30,SIX:40,WICKET:50,WIDE:30,NO_BALL:60};
+export function predictionPoints(predicted:Outcome,actual:Outcome){return predicted===actual?(BALL_REWARDS[predicted]??0):0;}
 
 export function overOutcome(runs:number){return runs<6?'UNDER_6':runs<12?'6_TO_11':'12_PLUS';}

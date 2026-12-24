@@ -1,4 +1,4 @@
-# Krikbuzz Live — v0.14.2
+# Krikbuzz Live — v0.15.0 preview (incomplete)
 
 **Existing Render website** — Follow [START-HERE.md](START-HERE.md) for one Docker service. The split-service options below are alternatives.
 
@@ -65,3 +65,5 @@ See [score delivery, push configuration and measurement](docs/DELIVERY.md). Live
 
 ## v0.11 score speed
 The first request now fetches fixture summaries. Detailed live requests run separately when scores change. See docs/SPEED.md. Windows owners can use configure-live-speed.bat with the actual plan limits before run-app.bat. No new database migration is required for this upgrade from v0.10.
+
+**Preview status:** Read [prediction upgrade limitations](docs/PREDICTIONS-V15.md) before deploying.
