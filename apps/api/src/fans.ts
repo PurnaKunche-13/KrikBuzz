@@ -41,13 +41,13 @@ export class PredictionController{
  });}catch(e){uniqueError(e);}
  }
  @Post()async predict(@Req() req:AuthRequest,@Body() body:unknown){
-  const p=parse(z.object({matchId:z.string().max(100),sequence:z.number().int().positive(),outcome:z.enum(OUTCOMES)}),body);
+  const p=parse(z.object({matchId:z.string().max(100),sequence:z.number().int().positive(),outcome:z.enum(OUTCOMES),ahead:z.union([z.literal(1),z.literal(3)]).default(1)}),body);
   try{return await this.db.$transaction(async tx=>{
    await lockMatch(tx,p.matchId);const m=await tx.match.findUnique({where:{id:p.matchId}});
    if(!m)throw new NotFoundException('Match not found');
    if(m.source!=='demo'||cricketMode()!=='demo')throw new ConflictException('Real-match predictions require verified pre-delivery lock events.');
-   if(m.paused||m.completedAt||(m.startsAt&&m.startsAt.getTime()>Date.now())||m.sequence+1!==p.sequence||Date.now()>=m.nextBallAt.getTime())throw new ConflictException('Prediction window closed. Try the next delivery.');
-   return tx.prediction.create({data:{...p,userId:req.user.id}});
+   if(m.paused||m.completedAt||(m.startsAt&&m.startsAt.getTime()>Date.now())||m.sequence+p.ahead!==p.sequence||Date.now()>=m.nextBallAt.getTime())throw new ConflictException('Prediction window closed. Try the next delivery.');
+   return tx.prediction.create({data:{matchId:p.matchId,sequence:p.sequence,outcome:p.outcome,userId:req.user.id}});
   });}catch(e){uniqueError(e);}
  }
 }

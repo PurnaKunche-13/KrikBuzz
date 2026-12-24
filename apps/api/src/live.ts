@@ -1,3 +1,4 @@
+import { settleDelivery } from './settlement';
 import {isApi,isWorker,PublicReads} from './runtime';
 import { Injectable, OnModuleInit, OnModuleDestroy, Logger, Controller, Get, Param, Query, NotFoundException, BadRequestException } from '@nestjs/common';
 import { WebSocketGateway, WebSocketServer, SubscribeMessage, ConnectedSocket, MessageBody } from '@nestjs/websockets';
@@ -10,7 +11,7 @@ import {correctStoredStatus} from './provider-status';
 import { cricketMode,matchSource } from './data-mode';
 import { AuthService } from './auth';
 import { Prisma } from '@prisma/client';
-import { advance,drawOutcome,initialScore,BALL_INTERVAL,predictionPoints,overOutcome,MAX_BALLS } from './engine';
+import { advance,drawOutcome,initialScore,BALL_INTERVAL,overOutcome,MAX_BALLS } from './engine';
 import type { Outcome, Score } from '@krikbuzz/contracts';
 const channel='krikbuzz:ball';
 const communityChannel='krikbuzz:community';
@@ -70,8 +71,11 @@ export class LiveService implements OnModuleInit,OnModuleDestroy{
       const outcome=drawOutcome(),next=new Date(Date.now()+BALL_INTERVAL);
       const score={...advance(m.score as unknown as Score,outcome,m.teamA,m.teamB),nextBallAt:next.toISOString()};
       const event=await tx.ballEvent.create({data:{matchId:m.id,sequence:score.sequence,outcome,score:score as unknown as Prisma.InputJsonValue}});
-      const pending=await tx.prediction.findMany({where:{matchId:m.id,sequence:score.sequence,points:null},orderBy:{userId:'asc'}});
-      for(const p of pending){await lockUser(tx,p.userId);const delta=predictionPoints(p.outcome as Outcome,outcome);await tx.prediction.update({where:{id:p.id},data:{actual:outcome,points:delta}});await tx.ledger.create({data:{userId:p.userId,kind:'PREDICTION',reference:'prediction:'+p.id,delta}});await tx.user.update({where:{id:p.userId},data:{points:{increment:delta}}});}
+      await settleDelivery(tx,m.id,score.sequence,outcome);
+      // A third-delivery prediction must not carry into another innings or game.
+      if(score.status==='COMPLETE'||score.legalBalls>=MAX_BALLS||score.wickets>=10){
+        await tx.prediction.updateMany({where:{matchId:m.id,sequence:{gt:score.sequence},points:null},data:{actual:'VOID',points:0}});
+      }
       if(score.completedOver){
         const o=score.completedOver,actual=overOutcome(o.runs);
         const pendingOver=await tx.overPrediction.findMany({where:{matchId:m.id,game:o.game,innings:o.innings,over:o.over,points:null},orderBy:{userId:'asc'}});

@@ -1,0 +1,6 @@
+# Settlement hardening preview
+The simulator now uses a shared settlement routine inside the existing match transaction. Conditional claims and the unique ledger reference protect against replay. Unknown outcomes are ignored. Correct predictions receive the configured points; incorrect predictions receive zero. The new test exercises the routine with in-memory database doubles, not PostgreSQL.
+
+Real-match entry remains disabled: the current Sportmonks polling and score push integration does not establish a trustworthy pre-delivery cutoff. Do not enable it by assuming three deliveries provide sufficient time. A verified provider market-open/close protocol and stable delivery identity, correction/finality policy, and database concurrency tests are required. Simulator credits are not isolated from merchandise in this baseline; do not enable demo mode on the production reward database.
+
+Validation: isolated settlement test passed, three deployment tests passed. Full engine test could not load its dependencies in the isolated runner. npm ci --offline failed (uncached zod). Production build, PostgreSQL integration and live provider settlement were not verified. This is not a production-ready release.
