@@ -1,8 +1,18 @@
-# Krikbuzz Live — v0.15.8 preview (incomplete)
+# Krikbuzz Live — v0.15.10 preview (incomplete)
 
 **Existing Render website** — Follow [START-HERE.md](START-HERE.md) for one Docker service. The split-service options below are alternatives.
 
 Original cricket social networking platform based on the 42-feature master brief. This is a development source release.
+
+## v0.15.10 cricket feed recovery
+
+Fixture discovery and individual fixture polling now retry with supported essential relations when the provider rejects the expanded request. If discovery remains unavailable, authenticated provider responses for existing known fixtures can still refresh their scores; the status API explicitly identifies incomplete discovery. No local or cached score is declared fresh after a failed provider request. See [feed recovery](docs/PROVIDER-RECOVERY-V1510.md).
+
+## v0.15.9 responsive predictions and code formatting
+
+Live-match prediction pickers occupy the right-hand column on laptops and tablets (768px and up). On phones, they appear directly under the score, before the detailed scorecard. Both existing pickers remain available according to their original eligibility rules. Tablet navigation uses a horizontal strip to make room for both columns.
+
+Prettier is pinned in the development dependencies. Run `npm ci`, then `npm run format` to format source or `npm run format:check` to verify it. No database migration or provider configuration change is required by this layout update.
 
 ## Deploy on Render
 
