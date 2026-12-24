@@ -215,3 +215,34 @@ model PlatformUpdate {
   active Boolean @default(false)
   updatedAt DateTime @updatedAt
 }
+
+// Real-match recreational picks are isolated from the redeemable wallet.
+model PracticeCursor {
+  matchId String @id
+  innings Int
+  key String
+  deliveries Json
+  legalBalls Int
+  runs Int
+  wickets Int
+  updatedAt DateTime
+}
+model PracticePrediction {
+  id String @id @default(cuid())
+  userId String
+  matchId String
+  innings Int
+  anchorKey String
+  anchorCount Int
+  outcome String
+  targetBallId String?
+  actual String?
+  points Int?
+  status String @default("PENDING")
+  createdAt DateTime @default(now())
+  settledAt DateTime?
+  @@unique([userId,matchId,innings,anchorCount])
+  @@index([matchId,status,innings])
+  @@index([matchId,targetBallId])
+  @@index([userId,createdAt])
+}

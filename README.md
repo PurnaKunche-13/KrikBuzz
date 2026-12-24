@@ -1,4 +1,4 @@
-# Krikbuzz Live — v0.15.0 preview (incomplete)
+# Krikbuzz Live — v0.15.5 preview (incomplete)
 
 **Existing Render website** — Follow [START-HERE.md](START-HERE.md) for one Docker service. The split-service options below are alternatives.
 
@@ -27,7 +27,7 @@ For Linux/macOS use ./setup.sh and ./run-app.sh after configuring .env.
 - Separate administrator route: add reward items, fixed integer points prices, stock, enable/disable, edit catalogue, manage redemption orders, user/community/prediction controls and audit.
 - Points-only reward store with transactional stock and point deduction and stored price at purchase. No cash purchases. Physical fulfillment remains manual.
 - The remaining 42 approved areas are retained with differing completion levels. See [feature tracker](docs/FEATURES.md).
-- Explicit simulator mode is retained for development only; real mode never substitutes simulation for unavailable data. Real-match prediction entry remains closed without trusted provider cutoff signals. Do not run demo mode against your live rewards database.
+- Explicit simulator mode is retained for development only; real mode never substitutes simulation for unavailable data. Real-match practice predictions are available when a coherent delivery feed exists; redeemable real-match prediction entry remains closed without trusted provider cutoff signals. See [Live match practice predictions](docs/LIVE-PRACTICE.md). Do not run demo mode against your live rewards database.
 - AI and push integrations require their separate credentials. Mobile WebView source is included, not verified native OAuth or store-ready binaries.
 
 ## Troubleshooting

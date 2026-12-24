@@ -1,3 +1,4 @@
+import {practiceActive,type ObservedDelivery} from './practice-rules';
 import {FileInterceptor} from '@nestjs/platform-express';
 import {MAX_IMAGE_BYTES,storeRewardImage} from './reward-image';
 import { Controller, Get, Post, Body, Req, UseGuards, ConflictException, NotFoundException, BadRequestException, Param, Put, Query, Delete, UseInterceptors, UploadedFile } from '@nestjs/common';
@@ -29,6 +30,32 @@ export class PredictionController{
  this.db.prediction.count({where:{userId,points:{gt:0},actual:{not:'VOID'}}}),
  this.db.prediction.count({where:{userId,points:{lte:0},actual:{not:'VOID'}}})]);
  return {available:user.points,lifetime:earned._sum.delta??0,today:daily._sum.delta??0,weekly:weekly._sum.delta??0,redeemed:redeemed._sum.cost??0,prediction:prediction._sum.delta??0,bonus:bonus._sum.delta??0,accuracy:correct+incorrect?100*correct/(correct+incorrect):null,history};
+ }
+ // Practice results are never applied to the redeemable wallet.
+ private practiceWindow(m:{source:string;paused:boolean;completedAt:Date|null;score:unknown}|null,c:{innings:number;key:string;deliveries:unknown;legalBalls:number;runs:number;wickets:number;updatedAt:Date}|null){
+  if(cricketMode()!=='real'||!m||m.source!=='sportmonks'||m.paused||m.completedAt)return {open:false,reason:'No running real match'};
+  const score=m.score as Score;
+  if(!practiceActive(score))return {open:false,reason:'Waiting for active play'};
+  if(!c||c.innings!==score.innings||c.legalBalls!==score.legalBalls||c.runs!==score.runs||c.wickets!==score.wickets||Date.now()-c.updatedAt.getTime()>90000)return {open:false,reason:'Waiting for the current delivery feed'};
+  const rows=c.deliveries as ObservedDelivery[];
+  return {open:true,reason:'',key:c.key,innings:c.innings,count:rows.length};
+ }
+ @Get('practice/:matchId')async practiceState(@Req() req:AuthRequest,@Param('matchId') matchId:string){
+  const [m,c,rows,total]=await Promise.all([this.db.match.findUnique({where:{id:matchId}}),this.db.practiceCursor.findUnique({where:{matchId}}),this.db.practicePrediction.findMany({where:{userId:req.user.id,matchId},orderBy:{createdAt:'desc'},take:30}),this.db.practicePrediction.aggregate({where:{userId:req.user.id},_sum:{points:true}})]);
+  return {...this.practiceWindow(m,c),rows,points:total._sum.points??0};
+ }
+ @Post('practice/:matchId')async practicePick(@Req() req:AuthRequest,@Param('matchId') matchId:string,@Body() body:unknown){
+  const p=parse(z.object({key:z.string().regex(/^[a-f0-9]{64}$/),innings:z.number().int().positive(),count:z.number().int().nonnegative(),outcome:z.enum(OUTCOMES)}),body);
+  try{return await this.db.$transaction(async tx=>{
+   await lockMatch(tx,matchId);
+   const m=await tx.match.findUnique({where:{id:matchId}}),c=await tx.practiceCursor.findUnique({where:{matchId}});
+   // A successful previous confirmation can be retried, but not changed.
+   const existing=await tx.practicePrediction.findUnique({where:{userId_matchId_innings_anchorCount:{userId:req.user.id,matchId,innings:p.innings,anchorCount:p.count}}});
+   if(existing){if(existing.outcome!==p.outcome||existing.anchorKey!==p.key)throw new ConflictException('Prediction already locked');return existing;}
+   const w=this.practiceWindow(m,c);
+   if(!w.open||w.key!==p.key||w.innings!==p.innings||w.count!==p.count)throw new ConflictException('Delivery changed. Pick again for the next opportunity.');
+   return tx.practicePrediction.create({data:{userId:req.user.id,matchId,innings:p.innings,anchorKey:p.key,anchorCount:p.count,outcome:p.outcome}});
+  });}catch(e){uniqueError(e);}
  }
  @Get('overs')overHistory(@Req() req:AuthRequest){return this.db.overPrediction.findMany({where:{userId:req.user.id},orderBy:{createdAt:'desc'},take:100});}
  @Post('overs')async over(@Req() req:AuthRequest,@Body() body:unknown){

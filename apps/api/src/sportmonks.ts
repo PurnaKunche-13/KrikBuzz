@@ -1,3 +1,4 @@
+import {updatePractice} from './practice';
 import {isApi,isWorker,PublicReads} from './runtime';
 import {pushSchema} from './feed-input';
 import {timingSafeEqual} from 'node:crypto';
@@ -345,6 +346,7 @@ export class SportmonksService implements OnModuleInit,OnModuleDestroy{
  current.sourceReceivedAt=receivedAt;current.teamImages={...old.teamImages,...current.teamImages};if(f.venue===undefined)current.venue=old.venue;
  // Schedule responses lack detailed player/ball arrays; preserve the previous detailed view.
  if(!detail&&old.source==='sportmonks'){current.inningsDetails=this.activeLive.has(mid)?old.inningsDetails:old.inningsDetails?.filter(d=>current.lineage?.some(r=>r.innings===d.innings&&r.team===d.team&&r.runs===d.runs&&r.wickets===d.wickets&&r.overs===d.overs)||current.scoreAvailable===false);current.detailState=current.inningsDetails?.length?old.detailState||'pending':'pending';current.detailMessage=current.detailState==='pending'?undefined:old.detailMessage;current.detailUpdatedAt=old.detailUpdatedAt;if(current.scoreAvailable===false&&old.scoreAvailable){current.scoreAvailable=old.scoreAvailable;current.runs=old.runs;current.wickets=old.wickets;current.legalBalls=old.legalBalls;current.batting=old.batting;current.bowling=old.bowling;current.innings=old.innings;current.lineage=old.lineage;}current.batters=old.batters;current.bowlers=old.bowlers;current.lineup=old.lineup;if(current.legalBalls===old.legalBalls&&current.innings===old.innings&&current.runs===old.runs&&current.wickets===old.wickets){current.extras=old.extras;current.extrasAvailable=old.extrasAvailable;current.lastOutcome=old.lastOutcome;current.commentary=old.commentary;current.recentChips=old.recentChips;}current.lastBatter=old.lastBatter;current.lastBowler=old.lastBowler;current.deliveryLabel=old.deliveryLabel;current.deliveryOutcome=old.deliveryOutcome;}
+ let practiceRows:import('./practice-rules').ObservedDelivery[]|null=null;const practiceCorrections:string[]=[];
  if(detail){
   const details=detailedScorecard(f,teamA,teamB);
   // Preserve the richer prior snapshot when only schedule/scoreboard data was fetched and the innings total is unchanged.
@@ -362,7 +364,11 @@ export class SportmonksService implements OnModuleInit,OnModuleDestroy{
   const known=await tx.providerDelivery.findMany({where:{matchId:mid}}),seen=new Map(known.map(k=>[k.providerBallId,k]));
   const balls=arr(f.balls).filter(b=>id(b.id)).sort((a,b)=>inning(a.scoreboard??a.inning)-inning(b.scoreboard??b.inning)||(numeric(a.ball)??0)-(numeric(b.ball)??0)||(numeric(a.id)??0)-(numeric(b.id)??0));
   const firstImport=known.length===0;const latest=balls.at(-1);if(latest){current.recentChips=balls.filter(b=>inning(b.scoreboard??b.inning??current.innings)===current.innings).slice(-8).map(b=>classifyDelivery(b).chip);const recent=delivery(f,latest,current).score;current.lastBatter=recent.lastBatter;current.lastBowler=recent.lastBowler;current.lastOutcome=recent.lastOutcome;current.commentary=recent.commentary;current.deliveryLabel=recent.deliveryLabel;current.deliveryOutcome=recent.deliveryOutcome;}
+  if(f.balls!==undefined){
+   practiceRows=balls.filter(b=>inning(b.scoreboard??b.inning??current.innings)===current.innings&&!/retired|absent|penalty/i.test(String(obj(b.score).name||''))).map(b=>({id:id(b.id),outcome:delivery(f,b,current).outcome,legal:classifyDelivery(b).legal}));
+  }
   for(const b of balls){const key=id(b.id),normalized=delivery(f,b,current),previous=seen.get(key);if(previous?.fingerprint===normalized.fingerprint)continue;
+   if(previous)practiceCorrections.push(key);
    sequence++;const kind=previous?'CORRECTION':firstImport?'BACKFILL':'DELIVERY';const sc={...normalized.score,sequence,historical:kind!=='DELIVERY'};
    const event=await tx.ballEvent.create({data:{matchId:mid,sequence,outcome:normalized.outcome,providerBallId:key,eventKind:kind,score:JSON.parse(JSON.stringify(sc))}});
    await tx.providerDelivery.upsert({where:{matchId_providerBallId:{matchId:mid,providerBallId:key}},create:{matchId:mid,providerBallId:key,fingerprint:normalized.fingerprint,eventId:event.id},update:{fingerprint:normalized.fingerprint,eventId:event.id}});
@@ -370,6 +376,7 @@ export class SportmonksService implements OnModuleInit,OnModuleDestroy{
   }
  }
  current.sequence=sequence;
+ if(practiceRows!==null||current.innings!==old.innings||(current.status==='COMPLETE'&&old.status!=='COMPLETE'))await updatePractice(tx,mid,current,practiceRows,receivedAt,practiceCorrections);
  await tx.match.update({where:{id:mid},data:{teamA,teamB,startsAt:date(f.starting_at),score:JSON.parse(JSON.stringify(current)),providerState:current.providerStatus,lastSyncedAt:now,sequence,completedAt:current.status==='COMPLETE'?(m.completedAt||now):null}});
  },{timeout:30000});
  }

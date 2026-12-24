@@ -8,5 +8,5 @@ export default function Layout({children}:{children:React.ReactNode}){
  const url=process.env.SUPABASE_URL||process.env.NEXT_PUBLIC_SUPABASE_URL;
  const key=process.env.SUPABASE_PUBLISHABLE_KEY||process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
  const origins=[url,api].flatMap(value=>{try{return value?[new URL(value).origin]:[]}catch{return []}});
- return <html lang="en" data-api={api} data-release="0.15.0" data-auth-url={url} data-auth-key={key?.startsWith('sb_publishable_')?key:undefined}><head>{[...new Set(origins)].map(origin=><link key={origin} rel="preconnect" href={origin} crossOrigin="anonymous"/>)}</head><body>{children}</body></html>
+ return <html lang="en" data-api={api} data-release="0.15.5" data-auth-url={url} data-auth-key={key?.startsWith('sb_publishable_')?key:undefined}><head>{[...new Set(origins)].map(origin=><link key={origin} rel="preconnect" href={origin} crossOrigin="anonymous"/>)}</head><body>{children}</body></html>
 }

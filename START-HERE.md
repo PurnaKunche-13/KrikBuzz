@@ -1,4 +1,4 @@
-# Update the existing Render website to v0.15.0
+# Update the existing Render website to v0.15.5
 
 The v0.14.1 deployment at https://krikbuzz-yidd.onrender.com is now serving the combined website and API. On 24 December 2026, /api/health returned OK, the match list held 52 real fixtures, and protected APIs returned 401 for unauthenticated requests. The dedicated Sportmonks livescores endpoint returned HTTP 400, with five stored fixtures incorrectly marked LIVE despite provider status NS.
 
@@ -6,14 +6,14 @@ This update adds a smaller livescores request, a bounded fixture-list fallback, 
 
 1. Extract the ZIP and copy its contents to the root of the existing Git repository. Preserve the repository's .git directory, database settings and private .env. Commit and push the updated files to the branch connected to Render.
 2. In the existing Render service, deploy the latest commit. Keep Docker runtime, root Dockerfile, empty Docker Command and /api/health health check. No new service, change of URL, database reset or local Docker session is required.
-3. Confirm the logs contain "Krikbuzz v0.15.0 combined startup". Open https://krikbuzz-yidd.onrender.com/api/health and verify release 0.15.0. Open https://krikbuzz-yidd.onrender.com/api/cricket-data/status and verify health=connected, a fresh lastSuccess, and liveSource=livescores or fixtures-fallback. A zero liveCount can be normal when no match is in progress.
+3. Confirm the logs contain "Krikbuzz v0.15.5 combined startup". Open https://krikbuzz-yidd.onrender.com/api/health and verify release 0.15.5. Open https://krikbuzz-yidd.onrender.com/api/cricket-data/status and verify health=connected, a fresh lastSuccess, and liveSource=livescores or fixtures-fallback. A zero liveCount can be normal when no match is in progress.
 4. Run `node tests/deployment-check.mjs https://krikbuzz-yidd.onrender.com` using Node 22+. The check requires no package installation. For socket and extended checks, run `npm ci --include=dev` then `node tests/site-check.mjs https://krikbuzz-yidd.onrender.com`.
 
 An HTTP 401 indicates a token problem and 403 indicates endpoint/plan access; invalidate neither your token nor database until you have checked the diagnosis. If the fixtures fallback also reports an error, inspect the endpoint and safe diagnostic category in Render logs. Never share or commit SPORTMONKS_API_TOKEN. Google login redirect must be configured in Supabase Auth URL Configuration with Site URL https://krikbuzz-yidd.onrender.com and redirect https://krikbuzz-yidd.onrender.com/auth/callback.
 
 The rest of this guide is for first deployment or recovery of the combined service. Existing v0.14.1 users can keep their current infrastructure.
 
-# One Docker service for Krikbuzz Live v0.15.0
+# One Docker service for Krikbuzz Live v0.15.5
 
 This release can serve the Next.js website, Nest API, Socket.IO and feed jobs together on the current website domain. PostgreSQL and Google login still use Supabase. A private Redis process starts inside the container by default. Use this option for one running instance. The split-service Blueprints are separate alternatives. Do not launch them alongside this option.
 
@@ -35,14 +35,14 @@ This release can serve the Next.js website, Nest API, Socket.IO and feed jobs to
 Do not set PUBLIC_API_URL, API_HOST, INTERNAL_API_URL or NEXT_PUBLIC_API_URL for this single-site setup. Remove any localhost or Docker-only REDIS_URL. If using an external Redis, supply that server's private URL instead. The launcher uses Render's external URL automatically. List any extra HTTPS domains in ADDITIONAL_WEB_ORIGINS. Keep just one instance and allow Render to set PORT. Do not expose Redis.
 
 4. Copy all files inside krikbuzz-live into the repository root and deploy. Keep existing Git history. Set the health check to /api/health when the new routes are available. /health is also supported. The expected logs mention migrations, Nest application startup and API routes. In the browser, open /api/cricket-data/status and /api/matches?compact=1. An HTML 404 means the wrong image or start command is serving traffic.
-5. Supabase Auth Site URL should be https://krikbuzz-yidd.onrender.com. Allow https://krikbuzz-yidd.onrender.com/auth/callback as a redirect. Keep the Google Cloud callback set to the one supplied by Supabase. If you change domains update the redirect list. Open the new deployment in a private tab and check the v0.15.0 label.
+5. Supabase Auth Site URL should be https://krikbuzz-yidd.onrender.com. Allow https://krikbuzz-yidd.onrender.com/auth/callback as a redirect. Keep the Google Cloud callback set to the one supplied by Supabase. If you change domains update the redirect list. Open the new deployment in a private tab and check the v0.15.5 label.
 
 ## Match local integrations
 
 - Set AI_API_KEY, AI_MODEL, AI_API_URL and AI_MODERATION_URL to the working server-side settings. AI_AUTO_COMMENTARY=true enables automatic commentary. Without an AI key the analyst can still answer basic schedule questions and show labeled scorecard summaries.
 - Preserve your VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT for browser push. Enable notifications again on the new origin. Test a future reminder on an HTTPS device.
 - Copy the SPORTMONKS_* polling and schedule settings only within your provider quota. Default polling is 2.5 s. For a licensed push sender use /api/cricket-data/push and see docs/DELIVERY.md. Leave PUSH_MATCH_IDS empty until a sender is running. An active mapping disables polling for those fixtures.
-- Keep the old demo simulator disabled for hosted real data. Reward-bearing predictions for real games still require a verified pre-delivery cutoff. The retired Google score route stays disabled.
+- Keep the old demo simulator disabled for hosted real data. Live match practice predictions use a separate, non-redeemable points balance; reward-bearing predictions for real games still require a verified pre-delivery cutoff. See [Live match practice](docs/LIVE-PRACTICE.md). The retired Google score route stays disabled.
 
 ## Verification and recovery
 
