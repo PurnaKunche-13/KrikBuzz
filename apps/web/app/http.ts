@@ -1,4 +1,6 @@
-export const API=(process.env.NEXT_PUBLIC_API_URL||'http://localhost:4000').replace(/\/+$/,'');
+import {apiOrigin} from './origin';
+export const API=typeof document==='undefined'?'':apiOrigin(document.documentElement.dataset.api,location.protocol==='https:'||location.hostname.endsWith('.onrender.com'),location.origin);
+export const configError='No valid API address. Set PUBLIC_API_URL on the website to the separate HTTPS API origin and restart the web service.';
 export async function readResponse<T>(response:Response,path:string):Promise<T>{
  const raw=(await response.text()).trim();
  let data:any;
@@ -18,9 +20,10 @@ export async function readResponse<T>(response:Response,path:string):Promise<T>{
 export async function request<T=any>(path:string,token='',method='GET',body?:unknown):Promise<T>{
  const admin=path.startsWith('/admin/')||path==='/auth/admin-access';
  const base=admin?'/kb-api':API;
+ if(!base)throw new Error(configError);
  let response:Response;
  try{
-  response=await fetch(base+path,{method,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(25000),
+  response=await fetch(base+path,{method,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(path==='/cricket-data/status'||path==='/matches?compact=1'?12000:25000),
    headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body!==undefined?{'Content-Type':'application/json'}:{})},
    ...(body!==undefined?{body:JSON.stringify(body)}:{})});
  }catch{

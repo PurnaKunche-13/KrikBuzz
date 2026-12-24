@@ -1,4 +1,6 @@
-# Krikbuzz Live — v0.13.0
+# Krikbuzz Live — v0.13.1
+**Already running only the krikbuzz website on Render?** Follow [RENDER-FIX.md](RENDER-FIX.md) and use render-backend.yaml to keep your website address.
+
 Original cricket social networking platform based on the 42-feature master brief. This is a development source release.
 
 ## Deploy on Render

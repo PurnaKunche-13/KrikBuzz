@@ -3,7 +3,8 @@ import {createClient, type SupabaseClient} from '@supabase/supabase-js';
 import {useEffect,useState} from 'react';
 let client:SupabaseClient|undefined;
 export function supabase(){
- const url=process.env.NEXT_PUBLIC_SUPABASE_URL,key=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+ const config=typeof document==='undefined'?undefined:document.documentElement.dataset;
+ const url=config?.authUrl||process.env.NEXT_PUBLIC_SUPABASE_URL,key=config?.authKey||process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
  if(!url||!key)return null;
  return client??=createClient(url,key,{auth:{flowType:'pkce',detectSessionInUrl:false,persistSession:true,autoRefreshToken:true}});
 }

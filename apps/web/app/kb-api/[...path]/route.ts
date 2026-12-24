@@ -1,4 +1,4 @@
-import {API} from '../../http';
+import {serverOrigin} from '../../origin';
 export const dynamic='force-dynamic';
 // Admin browser requests stay on the website origin. Nest verifies every bearer token and role.
 async function forward(req:Request){
@@ -9,7 +9,7 @@ async function forward(req:Request){
  const authorization=req.headers.get('authorization');
  if(!authorization?.startsWith('Bearer '))return failure('Sign in required',401);
  try{
-  const base=new URL(process.env.INTERNAL_API_URL||API);
+  const base=new URL(process.env.INTERNAL_API_URL||serverOrigin());
   if(!['http:','https:'].includes(base.protocol))throw Error();
   const upstream=await fetch(base.origin+path+search,{
    method:req.method,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000),

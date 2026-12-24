@@ -1,0 +1,73 @@
+# Paid backend only for the existing krikbuzz website. See RENDER-FIX.md.
+services:
+  - type: keyvalue
+    name: krikbuzz-cache
+    region: singapore
+    plan: 256mb
+    ipAllowList: []
+    maxmemoryPolicy: noeviction
+
+  - type: web
+    name: krikbuzz-api
+    runtime: node
+    region: singapore
+    plan: 1c-2g
+    buildCommand: npm ci --include=dev && npm run build -w @krikbuzz/api
+    preDeployCommand: cd apps/api && ../../node_modules/.bin/prisma migrate deploy
+    startCommand: node apps/api/dist/main.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24.24.0"
+      - key: NODE_ENV
+        value: production
+      - key: KB_ROLE
+        value: api
+      - key: CRICKET_DATA_MODE
+        value: real
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: krikbuzz-cache
+          property: connectionString
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: WEB_ORIGINS
+        value: "https://krikbuzz-q0wr.onrender.com"
+
+  - type: worker
+    name: krikbuzz-feed
+    runtime: node
+    region: singapore
+    plan: 1c-2g
+    numInstances: 1
+    buildCommand: npm ci --include=dev && npm run build -w @krikbuzz/api
+    startCommand: node apps/api/dist/main.js
+    envVars:
+      - key: NODE_VERSION
+        value: "24.24.0"
+      - key: NODE_ENV
+        value: production
+      - key: KB_ROLE
+        value: worker
+      - key: CRICKET_DATA_MODE
+        value: real
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: krikbuzz-cache
+          property: connectionString
+      - key: DATABASE_URL
+        fromService:
+          type: web
+          name: krikbuzz-api
+          envVarKey: DATABASE_URL
+      - key: SPORTMONKS_API_TOKEN
+        sync: false
+
