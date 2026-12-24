@@ -20,7 +20,7 @@ Module({controllers:[TestHealth]})(TestModule);
    const origin=await app.getUrl();
    for(const path of ['/','/admin','/auth/callback']){
      const r=await fetch(origin+path);assert.equal(r.status,200,path);
-     const html=await r.text();assert.ok(html.includes('data-api="/api"'),path);assert.ok(html.includes('data-release="0.15.7"'),path);
+     const html=await r.text();assert.ok(html.includes('data-api="/api"'),path);assert.ok(html.includes('data-release="0.15.8"'),path);
    }
    for(const path of ['/api/health','/health']){
      const r=await fetch(origin+path);assert.equal(r.status,200,path);

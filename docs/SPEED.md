@@ -1,3 +1,5 @@
+**v0.15.8 update:** See [current live latency and Render settings](LIVE-LATENCY-V158.md) for the latest active, idle and fallback polling behavior. The notes below describe earlier releases.
+
 # Live score speed in v0.11
 
 Stop the old app, extract the ZIP, and copy the old private .env into the project folder. If you know the permitted request volume and frequency, run configure-live-speed.bat. Enter the share of your hourly allowance available exclusively to this installation, and the minimum polling interval permitted in milliseconds. Run run-app.bat. An existing value such as 10000 in .env is retained unless you change it. Without a verified quota, keep the default 2500 ms and 1800 calls per hour if your plan supports them. The helper does not check or purchase an entitlement. Account for other consumers, daily limits, burst limits and provider caching.

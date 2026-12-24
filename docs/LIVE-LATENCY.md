@@ -1,3 +1,5 @@
+**v0.15.8 update:** See [current live latency and Render settings](LIVE-LATENCY-V158.md) for the latest active, idle and fallback polling behavior. The notes below describe earlier releases.
+
 Current v0.10 settings supersede the older polling floor and display notes below. See DELIVERY.md.
 
 # Live delivery and latency — v0.8

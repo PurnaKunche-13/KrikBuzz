@@ -1,4 +1,4 @@
-# Krikbuzz Live — v0.15.7 preview (incomplete)
+# Krikbuzz Live — v0.15.8 preview (incomplete)
 
 **Existing Render website** — Follow [START-HERE.md](START-HERE.md) for one Docker service. The split-service options below are alternatives.
 
@@ -61,7 +61,7 @@ Select a match to view Scorecard, Overs, Commentary, Partnerships, Squads or Rep
 See docs/AUTH-PERFORMANCE.md. Existing credentials and database require no migration. Production builds are required to benefit from Next.js route prefetching.
 
 ## Faster live score delivery
-- Read [live delivery and latency](docs/LIVE-LATENCY.md). Set SPORTMONKS_POLL_MS=2500 in your existing .env (the previous version used 10000). Confirm the provider quota before lowering it further.
+- Read [v0.15.8 live latency and Render settings](docs/LIVE-LATENCY-V158.md). Change SPORTMONKS_POLL_MS=10000 to 2500 in the existing Render Environment and local .env. Confirm the provider allocation. The active interval is quota-aware; a fallback feed rotates individual live fixtures between discovery scans.
 
 ## v0.9: both-team scoreboard and admin control centre
 Live and schedule views show both teams, available innings/overs and provider result/status in a responsive two-column layout. Team logos are provider supplied; initials appear if missing. The separate admin route includes Products, Orders, Platform updates and Management. The new migration preserves existing products and redemption history. Stop the old app, back up the database, copy your existing private .env to the new release and run run-app.bat, then configure-admin.bat if required. See docs/ADMIN-SETUP.md.

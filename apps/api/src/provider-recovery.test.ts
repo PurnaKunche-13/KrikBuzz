@@ -40,6 +40,7 @@ test('rejected live endpoint uses real fixture totals, does not mark upcoming as
  svc.request=async(path:string,p:any)=>{
   requests.push(path);
   if(path==='livescores')throw providerFailure(path,400,'No livescores found');
+  if(path==='fixtures/123')return {data:{...fixture('1st Innings'),runs:[{team_id:1,score:43,wickets:1,inning:'S1',overs:5.3}]}};
   assert.match(p['filter[starts_between]'],/^\d{4}-\d{2}-\d{2},\d{4}-\d{2}-\d{2}$/);
   return {data:[fixture('1st Innings'),fixture('NS',true,124)]};
  };
@@ -48,7 +49,8 @@ test('rejected live endpoint uses real fixture totals, does not mark upcoming as
  assert.equal(svc.status().liveCount,1);assert.match(svc.status().liveFallbackReason,/HTTP 400/);
  assert.equal(packets.find(p=>p.matchId==='sm-123').match.score.runs,42);
  assert.equal(packets.find(p=>p.matchId==='sm-124').match.score.status,'UPCOMING');
- assert.deepEqual(requests,['livescores','fixtures','fixtures']);
+ assert.deepEqual(requests,['livescores','fixtures','fixtures/123']);
+ assert.equal(packets.filter(p=>p.matchId==='sm-123').at(-1).match.score.runs,43);assert.equal(svc.status().fallbackLane,'fixture');
 });
 test('empty fallback is successful only after a real valid provider response',async()=>{
  const {svc}=service();
@@ -110,4 +112,29 @@ test('a failed schedule refresh stays visible until a retry succeeds',async()=>{
  await svc.tickBackground();assert.equal(svc.status().backgroundError,error);
  svc.scheduleRetryAt=Date.now()-1;svc.request=async()=>({data:[]});
  await svc.tickBackground();assert.equal(svc.status().backgroundError,null);assert.ok(svc.status().lastScheduleSuccess);
+});
+test('targeted fallback rotates live fixtures without falsely dropping the others',async()=>{
+ const {svc,packets}=service();let calls:string[]=[];
+ svc.request=async(path:string)=>{
+  calls.push(path);
+  if(path==='livescores')throw providerFailure(path,400,'No live matches found');
+  if(path==='fixtures')return {data:[fixture('1st Innings',true,123),fixture('1st Innings',true,124)]};
+  const id=Number(path.split('/')[1]);return {data:{...fixture(id===123?'Finished':'1st Innings',id!==123,id),runs:[{team_id:1,score:44,wickets:1,inning:'S1',overs:5.4}]}};
+ };
+ await svc.tickLive();assert.equal(svc.activeLive.size,2);
+ await svc.tickLive();assert.equal(svc.activeLive.size,1);assert.ok(svc.activeLive.has('sm-124'));
+ await svc.tickLive();assert.equal(packets.filter(p=>p.matchId==='sm-124').at(-1).match.score.runs,44);
+ assert.deepEqual(calls,['livescores','fixtures','fixtures/123','fixtures/124']);
+ svc.fallbackDiscoveryAt=0;await svc.tickLive();assert.equal(calls.at(-1),'fixtures');
+});
+test('first-innings toss establishes batting and bowling even before runs exist',async()=>{
+ const {svc,packets}=service();
+ svc.request=async()=>({data:[{...fixture('1st Innings'),runs:[],toss_won_team_id:2,elected:'bowling'}]});
+ await svc.tickLive();assert.equal(packets[0].match.score.scoreAvailable,false);
+ assert.equal(packets[0].match.score.batting,'A');assert.equal(packets[0].match.score.bowling,'B');
+});
+test('second innings without a new runs row does not promote first innings totals',async()=>{
+ const {svc,packets}=service();svc.request=async()=>({data:[fixture('2nd Innings')]});
+ await svc.tickLive();const score=packets[0].match.score;
+ assert.equal(score.innings,2);assert.equal(score.scoreAvailable,false);assert.equal(score.lineage[0].runs,42);
 });

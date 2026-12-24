@@ -14,3 +14,18 @@ test('multiple innings are preserved in cricket order',()=>{
  const m={...match,score:{...match.score,lineage:[{team:match.teamA,innings:3,runs:101,wickets:3,overs:'30'},...match.score.lineage!]}};
  assert.deepEqual(getTeamSummaries(m)[0].scores.map(s=>s.innings),[1,3]);
 });
+test('known bowling team is labelled without manufacturing a score',()=>{
+ const m={...match,score:{...match.score,innings:1,batting:match.teamA,bowling:match.teamB,lineage:[{team:match.teamA,innings:1,runs:15,wickets:0,overs:'1'}]}};
+ const [a,b]=getTeamSummaries(m);
+ assert.equal(a.batting,true);assert.equal(b.bowling,true);assert.deepEqual(b.scores,[]);
+});
+test('roles are not displayed as active during breaks or unknown play',()=>{
+ const stopped={...match,score:{...match.score,providerStatus:'Innings Break'}};
+ assert.ok(getTeamSummaries(stopped).every(t=>!t.batting&&!t.bowling));
+ const unknown={...match,score:{...match.score,batting:'',bowling:'',lineage:[],scoreAvailable:false}};
+ assert.ok(getTeamSummaries(unknown).every(t=>!t.batting&&!t.bowling));
+});
+test('the latest headline replaces a stale current-innings lineage row',()=>{
+ const m={...match,score:{...match.score,runs:125,legalBalls:92}};
+ const [,b]=getTeamSummaries(m);assert.deepEqual(b.scores,[{innings:2,score:'125/4',overs:'15.2'}]);
+});

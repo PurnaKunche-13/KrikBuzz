@@ -1,4 +1,5 @@
 import {updatePractice} from './practice';
+import {pollPolicy} from './poll-policy';
 import {isApi,isWorker,PublicReads} from './runtime';
 import {pushSchema} from './feed-input';
 import {timingSafeEqual} from 'node:crypto';
@@ -18,10 +19,12 @@ const cardInclude='localteam,visitorteam,runs,batting,bowling,lineup,scoreboards
 const include=cardInclude+',balls.score';
 const scheduleInclude='localteam,visitorteam,runs,venue,league';
 const coreInclude='localteam,visitorteam,runs';
+type LiveRead={rows:Obj[];complete:boolean};
 const obj=(x:any):Obj=>x?.data&&!Array.isArray(x.data)?x.data:x||{};
 const arr=(x:any):Obj[]=>Array.isArray(x)?x:Array.isArray(x?.data)?x.data:[];
 const numeric=(x:any):number|null=>x!==null&&x!==undefined&&x!==''&&Number.isFinite(Number(x))?Number(x):null;
 const n=(x:any)=>numeric(x)??0;
+const setting=(raw:string|undefined,fallback:number,max:number)=>{const x=Number(raw);return Number.isFinite(x)&&x>0?Math.min(max,Math.ceil(x)):fallback;};
 const id=(x:any)=>x===undefined||x===null?'':String(x);
 const inning=(x:any)=>Math.max(1,Number(String(x??'1').replace(/^S/i,''))||1);
 const legalBalls=(x:any)=>{const s=String(x??'0');const [a,b='0']=s.split('.');return Math.max(0,n(a)*6+Math.min(6,n(b[0])));};
@@ -35,14 +38,19 @@ function normalize(f:Obj,sequence:number):Score{
  const teamImages:Record<string,string>={};for(const [name,t] of [[teamA,obj(f.localteam)],[teamB,obj(f.visitorteam)]] as const){if(typeof t.image_path==='string'&&t.image_path.startsWith('https://'))teamImages[name]=t.image_path;}
  const players=arr(f.lineup),player=(playerId:any)=>String(players.find(p=>id(p.id)===id(playerId))?.fullname||('Player '+id(playerId)));
  const innings=arr(f.runs).filter(r=>numeric(r.score)!==null&&numeric(r.wickets)!==null&&numeric(r.overs)!==null).sort((a,b)=>inning(a.inning)-inning(b.inning));
- const current=innings.at(-1),iv=inning(current?.inning),bt=current?team(current.team_id):'';
+ const status=statusOf(f),activeStatus=String(f.status||'').trim(),reportedInnings=/^([1-4])(?:st|nd|rd|th) innings?$/i.exec(activeStatus)?.[1];
+ const current=reportedInnings?innings.find(r=>inning(r.inning)===Number(reportedInnings)):innings.at(-1);
+ const iv=current?inning(current.inning):Number(reportedInnings||1);
+ const tossTeam=team(f.toss_won_team_id),choice=String(f.elected||'').trim().toLowerCase();
+ const other=(name:string)=>name===teamA?teamB:name===teamB?teamA:'';
+ const inferred=status==='LIVE'&&reportedInnings==='1'&&(tossTeam===teamA||tossTeam===teamB)?(/^(bat|batting)$/.test(choice)?tossTeam:/^(bowl|bowling|field|fielding)$/.test(choice)?other(tossTeam):''):'';
+ const bt=current?team(current.team_id):inferred;
  const bat=arr(f.batting).filter(b=>inning(b.scoreboard)===iv&&current&&id(b.team_id)===id(current.team_id));
  const bowl=arr(f.bowling).filter(b=>inning(b.scoreboard)===iv);
  const batters=bat.filter(b=>numeric(b.score)!==null&&numeric(b.ball)!==null).map(b=>({name:player(b.player_id),runs:n(b.score),balls:n(b.ball),fours:n(b.four_x),sixes:n(b.six_x),out:n(b.fow_score)>0||!!b.bowling_player_id||!!b.catch_stump_player_id}));
  const bowlers=bowl.filter(b=>numeric(b.overs)!==null&&numeric(b.runs)!==null&&numeric(b.wickets)!==null).map(b=>({name:player(b.player_id),balls:legalBalls(b.overs),runs:n(b.runs),wickets:n(b.wickets)}));
  const extrasRow=arr(f.scoreboards).find(r=>r.type==='extra'&&inning(r.scoreboard)===iv&&current&&id(r.team_id)===id(current.team_id));
  const extrasTotal=extrasRow?numeric(extrasRow.total):null;
- const status=statusOf(f);
  return {matchId:'sm-'+id(f.id),sequence,game:1,innings:iv,runs:n(current?.score),wickets:n(current?.wickets),legalBalls:legalBalls(current?.overs),extras:extrasTotal??0,extrasAvailable:extrasTotal!==null,scoreAvailable:!!current,source:'sportmonks',teamImages,target:numeric(f.rpc_target),status,batting:bt,bowling:bt===teamA?teamB:bt===teamB?teamA:'',providerStatus:String(f.status||'Status unavailable'),note:String(f.note||''),format:String(f.type||''),venue:[obj(f.venue).name,obj(f.venue).city].filter(Boolean).join(', '),toss:f.toss_won_team_id?team(f.toss_won_team_id)+(f.elected?' elected '+f.elected:' won the toss'):undefined,lineage:innings.map(r=>({team:team(r.team_id),innings:inning(r.inning),runs:n(r.score),wickets:n(r.wickets),overs:String(r.overs)})),lineup:players.filter(p=>p.fullname).map(p=>({id:id(p.id),name:String(p.fullname),team:team(p.lineup?.team_id??p.team_id),role:obj(p.position).name})),batters,bowlers};
 }
 function delivery(f:Obj,b:Obj,current:Score):{outcome:Outcome;score:Score;fingerprint:string}{
@@ -60,12 +68,12 @@ export class SportmonksService implements OnModuleInit,OnModuleDestroy{
  private logger=new Logger(SportmonksService.name);
  private timer?:NodeJS.Timeout;private busy=false;private lastSchedule=0;private lastSuccess:string|null=null;private lastError:string|null=null;private retryAfter=0;private detailQueue=new Set<string>();private detailLast=new Map<string,number>();
  private liveSource:'livescores'|'fixtures-fallback'|null=null;private liveFields=scheduleInclude;private liveRetryAt=0;private liveFallbackReason:string|null=null;private liveFailures=0;private liveRetryAfter=0;private liveCount:number|null=null;private lastScheduleSuccess:string|null=null;private scheduleRetryAt=0;private detailByFixtureUntil=0;private detailRound=0;
- private hourlyBudget=Math.max(1,Math.floor(Number(process.env.SPORTMONKS_MAX_CALLS_PER_HOUR)||1800));
+ private hourlyBudget=setting(process.env.SPORTMONKS_MAX_CALLS_PER_HOUR,1800,1000000);
  private detailBusy=false;private lastFull=0;private detailError:string|null=null;
  private signals=new Map<string,string>();private dirty=false;
  private fullTimes:number[]=[];private archiveTimes:number[]=[];
  private lastDetailMs:number|null=null;
- private liveUsage(){return Math.ceil(3600000/this.interval);}
+ private liveUsage(){return this.liveSource==='fixtures-fallback'?this.policy.fallbackUsage:this.policy.primaryUsage;}
  private detailQuota(){return Math.floor((this.hourlyBudget-this.liveUsage())*.7);}
  private archiveQuota(){return this.hourlyBudget-this.liveUsage()-this.detailQuota();}
  private reserve(path:string,fields:string|undefined,scheduled=false,detailLane=false){
@@ -84,10 +92,13 @@ export class SportmonksService implements OnModuleInit,OnModuleDestroy{
  private async pollLoop(){
   if(this.stopped)return;
   const start=Date.now();await this.tickLive();
-  if(!this.stopped)this.timer=setTimeout(()=>void this.pollLoop(),Math.max(10,(this.liveSource==='fixtures-fallback'?Math.max(this.interval,15000):this.interval)-(Date.now()-start),this.retryAfter-Date.now(),this.liveRetryAfter-Date.now()));
+  if(!this.stopped)this.timer=setTimeout(()=>void this.pollLoop(),Math.max(10,this.effectiveInterval()-(Date.now()-start),this.retryAfter-Date.now(),this.liveRetryAfter-Date.now()));
  }
 
- private interval=Math.max(250,Math.ceil(3600000/(this.hourlyBudget*0.85)),Number(process.env.SPORTMONKS_POLL_MS)||2500);
+ private policy=pollPolicy(this.hourlyBudget,Math.max(250,setting(process.env.SPORTMONKS_POLL_MS,2500,3600000)));
+ private interval=this.policy.base;
+ private fallbackDiscoveryAt=0;private fallbackRound=0;private fallbackLane:'discovery'|'fixture'|null=null;
+ private effectiveInterval(){return this.liveSource==='fixtures-fallback'?(this.activeLive.size?this.policy.targetMs:this.policy.fallbackIdleMs):(this.activeLive.size?this.interval:this.policy.idleMs);}
  private pushed=new Set((process.env.PUSH_MATCH_IDS||'').split(',').map(x=>x.trim()).filter(x=>/^sm-\d+$/.test(x)&&(process.env.FEED_PUSH_SECRET||'').length>=32));
  private pushedAt=new Map<string,number>();
  private lastChange=new Map<string,{hash:string;at:number}>();
@@ -99,7 +110,7 @@ export class SportmonksService implements OnModuleInit,OnModuleDestroy{
  private lastFetchMs:number|null=null;private lastDispatchMs:number|null=null;private persistenceError:string|null=null;private lastBackgroundError:string|null=null;
  private scheduleInterval=Math.max(60000,Number(process.env.SPORTMONKS_SCHEDULE_MS)||300000);
  constructor(private db:Db,private fast:FastScoreService){}
- status(){return {liveSource:this.liveSource,liveFallbackReason:this.liveFallbackReason,liveCount:this.liveCount,lastScheduleSuccess:this.lastScheduleSuccess,liveRetryAt:this.liveRetryAt?new Date(this.liveRetryAt).toISOString():null,detailFetchMs:this.lastDetailMs,detailError:this.detailError,callsLastHour:this.requestTimes.filter(t=>t>Date.now()-3600000).length,hourlyBudget:this.hourlyBudget,liveRequestsPerHour:this.liveUsage(),detailQuota:this.detailQuota(),archiveQuota:this.archiveQuota(),pushMatches:[...this.pushed],pushLastReceived:Object.fromEntries(this.pushedAt),mode:cricketMode(),provider:cricketMode()==='real'?'Sportmonks':'Simulator',configured:cricketMode()==='demo'||this.pushed.size>0||!!process.env.SPORTMONKS_API_TOKEN,health:cricketMode()==='demo'?'demo':!process.env.SPORTMONKS_API_TOKEN&&!this.pushed.size?'unconfigured':this.lastError||(this.lastSuccess&&Date.now()-Date.parse(this.lastSuccess)>Math.max(60000,this.interval*4))?'degraded':this.lastSuccess?'connected':'connecting',lastSuccess:this.lastSuccess,pollMs:this.liveSource==='fixtures-fallback'?Math.max(this.interval,15000):this.interval,message:this.lastError,providerFetchMs:this.lastFetchMs,dispatchMs:this.lastDispatchMs,pendingPersistence:this.pending,persistenceError:this.persistenceError,backgroundError:this.lastBackgroundError};}
+ status(){return {liveSource:this.liveSource,liveFallbackReason:this.liveFallbackReason,liveCount:this.liveCount,lastScheduleSuccess:this.lastScheduleSuccess,liveRetryAt:this.liveRetryAt?new Date(this.liveRetryAt).toISOString():null,detailFetchMs:this.lastDetailMs,detailError:this.detailError,callsLastHour:this.requestTimes.filter(t=>t>Date.now()-3600000).length,hourlyBudget:this.hourlyBudget,liveRequestsPerHour:this.liveUsage(),detailQuota:this.detailQuota(),archiveQuota:this.archiveQuota(),pushMatches:[...this.pushed],pushLastReceived:Object.fromEntries(this.pushedAt),mode:cricketMode(),provider:cricketMode()==='real'?'Sportmonks':'Simulator',configured:cricketMode()==='demo'||this.pushed.size>0||!!process.env.SPORTMONKS_API_TOKEN,health:cricketMode()==='demo'?'demo':!process.env.SPORTMONKS_API_TOKEN&&!this.pushed.size?'unconfigured':this.lastError||(this.lastSuccess&&Date.now()-Date.parse(this.lastSuccess)>Math.max(60000,this.effectiveInterval()*4))?'degraded':this.lastSuccess?'connected':'connecting',lastSuccess:this.lastSuccess,pollMs:this.effectiveInterval(),configuredPollMs:this.interval,perFixturePollMs:this.liveSource==='fixtures-fallback'&&this.activeLive.size?this.policy.targetMs*this.activeLive.size:this.effectiveInterval(),fallbackLane:this.fallbackLane,message:this.lastError,providerFetchMs:this.lastFetchMs,dispatchMs:this.lastDispatchMs,pendingPersistence:this.pending,persistenceError:this.persistenceError,backgroundError:this.lastBackgroundError};}
  private heartbeat?:NodeJS.Timeout;
  private reads=new PublicReads();
  sharedStatus(){
@@ -151,7 +162,7 @@ export class SportmonksService implements OnModuleInit,OnModuleDestroy{
   // Never report a partial page scan as a complete live feed.
   throw new Error('Fixture pagination limit reached');
  }
- private async readLive(){
+ private async readLive():Promise<LiveRead>{
   if(Date.now()>=this.liveRetryAt){
    try{
     let data;
@@ -161,8 +172,8 @@ export class SportmonksService implements OnModuleInit,OnModuleDestroy{
      this.liveFields=coreInclude; // remember the accepted smaller request until restart
      data=await this.request('livescores',{include:coreInclude},false,true);
     }
-    this.liveSource='livescores';this.liveRetryAt=0;this.liveFallbackReason=null;
-    return data.data as Obj[];
+    this.liveSource='livescores';this.liveRetryAt=0;this.liveFallbackReason=null;this.fallbackLane=null;this.fallbackDiscoveryAt=0;
+    return {rows:data.data as Obj[],complete:true};
    }catch(e){
     if(!retryableParameters(e))throw e;
     this.liveFallbackReason=publicProviderMessage(e);this.liveRetryAt=Date.now()+300000;
@@ -171,25 +182,39 @@ export class SportmonksService implements OnModuleInit,OnModuleDestroy{
   // The documented fixture endpoint can still provide authoritative scores and
   // statuses, even when the dedicated livescores endpoint rejects the request.
   // Seven UTC dates cover current five-day matches and adjacent time zones.
-  const rows=await this.fixtureWindow(5,1,4,true);
   this.liveSource='fixtures-fallback';
-  // Publish active fixtures and the latest state of previously watched fixtures.
-  // Include upcoming matches in the next day so they remain visible before start.
-  return rows.filter(f=>statusOf(f)==='LIVE'||this.activeLive.has('sm-'+id(f.id))||
-    (statusOf(f)==='UPCOMING'&&Math.abs((date(f.starting_at)?.getTime()??0)-Date.now())<=86400000));
+  const active=[...this.activeLive].filter(mid=>!this.pushed.has(mid));
+  if(active.length&&Date.now()<this.fallbackDiscoveryAt){
+   const mid=active[this.fallbackRound++%active.length];
+   try{
+    const data=(await this.request('fixtures/'+mid.slice(3),{include:scheduleInclude},true,true)).data as Obj;
+    if('sm-'+id(data.id)!==mid||!id(data.localteam_id)||!id(data.visitorteam_id))throw new ProviderRequestError('fixture',200,'invalid-response');
+    this.fallbackLane='fixture';return {rows:[data],complete:false};
+   }catch(e){
+    // A removed or rejected individual fixture triggers a fresh full discovery.
+    // Authentication, quota and transport errors still fail closed and back off.
+    this.fallbackDiscoveryAt=0;
+    if(!(e instanceof ProviderRequestError&&[400,404,422].includes(e.httpStatus)))throw e;
+   }
+  }
+  const rows=await this.fixtureWindow(5,1,4,true);
+  this.fallbackLane='discovery';this.fallbackDiscoveryAt=Date.now()+this.policy.discoveryMs;
+  return {rows:rows.filter(f=>statusOf(f)==='LIVE'||this.activeLive.has('sm-'+id(f.id))||
+    (statusOf(f)==='UPCOMING'&&Math.abs((date(f.starting_at)?.getTime()??0)-Date.now())<=86400000)),complete:true};
  }
  // The live request is independent of schedule synchronization and database imports.
  private async tickLive(){
   if(this.stopped||this.busy||Date.now()<Math.max(this.retryAfter,this.liveRetryAfter))return;
   this.busy=true;const started=Date.now();
   try{
-   const data=await this.readLive();
+   const result=await this.readLive();const data=result.rows;
    const receivedAt=Date.now();this.lastFetchMs=receivedAt-started;
    const valid:Obj[]=data.filter(f=>id(f.id)&&id(f.localteam_id)&&id(f.visitorteam_id)&&!this.pushed.has('sm-'+id(f.id)));
-   this.activeLive=new Set(valid.filter(f=>statusOf(f)==='LIVE').map(f=>'sm-'+id(f.id)));
+   if(result.complete)this.activeLive=new Set(valid.filter(f=>statusOf(f)==='LIVE').map(f=>'sm-'+id(f.id)));
+   else for(const f of valid){const mid='sm-'+id(f.id);if(statusOf(f)==='LIVE')this.activeLive.add(mid);else this.activeLive.delete(mid);}
    this.liveCount=this.pushed.size?null:this.activeLive.size;
    const receivedIds=new Set(valid.map(f=>'sm-'+id(f.id)));
-   for(const mid of this.signals.keys())if(!receivedIds.has(mid)&&!this.owned(mid)){
+   if(result.complete)for(const mid of this.signals.keys())if(!receivedIds.has(mid)&&!this.owned(mid)){
     this.signals.delete(mid);this.lastLiveHash.delete(mid);this.lastChange.delete(mid);this.detailQueue.add(mid);
    }
    await Promise.all(valid.map(async f=>{
@@ -345,7 +370,7 @@ export class SportmonksService implements OnModuleInit,OnModuleDestroy{
  if(revision)current.feedRevision=revision;
  current.sourceReceivedAt=receivedAt;current.teamImages={...old.teamImages,...current.teamImages};if(f.venue===undefined)current.venue=old.venue;
  // Schedule responses lack detailed player/ball arrays; preserve the previous detailed view.
- if(!detail&&old.source==='sportmonks'){current.inningsDetails=this.activeLive.has(mid)?old.inningsDetails:old.inningsDetails?.filter(d=>current.lineage?.some(r=>r.innings===d.innings&&r.team===d.team&&r.runs===d.runs&&r.wickets===d.wickets&&r.overs===d.overs)||current.scoreAvailable===false);current.detailState=current.inningsDetails?.length?old.detailState||'pending':'pending';current.detailMessage=current.detailState==='pending'?undefined:old.detailMessage;current.detailUpdatedAt=old.detailUpdatedAt;if(current.scoreAvailable===false&&old.scoreAvailable){current.scoreAvailable=old.scoreAvailable;current.runs=old.runs;current.wickets=old.wickets;current.legalBalls=old.legalBalls;current.batting=old.batting;current.bowling=old.bowling;current.innings=old.innings;current.lineage=old.lineage;}current.batters=old.batters;current.bowlers=old.bowlers;current.lineup=old.lineup;if(current.legalBalls===old.legalBalls&&current.innings===old.innings&&current.runs===old.runs&&current.wickets===old.wickets){current.extras=old.extras;current.extrasAvailable=old.extrasAvailable;current.lastOutcome=old.lastOutcome;current.commentary=old.commentary;current.recentChips=old.recentChips;}current.lastBatter=old.lastBatter;current.lastBowler=old.lastBowler;current.deliveryLabel=old.deliveryLabel;current.deliveryOutcome=old.deliveryOutcome;}
+ if(!detail&&old.source==='sportmonks'){current.inningsDetails=this.activeLive.has(mid)?old.inningsDetails:old.inningsDetails?.filter(d=>current.lineage?.some(r=>r.innings===d.innings&&r.team===d.team&&r.runs===d.runs&&r.wickets===d.wickets&&r.overs===d.overs)||current.scoreAvailable===false);current.detailState=current.inningsDetails?.length?old.detailState||'pending':'pending';current.detailMessage=current.detailState==='pending'?undefined:old.detailMessage;current.detailUpdatedAt=old.detailUpdatedAt;if(current.scoreAvailable===false&&old.scoreAvailable&&current.innings===old.innings&&(!current.batting||current.batting===old.batting)){current.scoreAvailable=old.scoreAvailable;current.runs=old.runs;current.wickets=old.wickets;current.legalBalls=old.legalBalls;current.batting=old.batting;current.bowling=old.bowling;current.innings=old.innings;current.lineage=old.lineage;}current.batters=old.batters;current.bowlers=old.bowlers;current.lineup=old.lineup;if(current.legalBalls===old.legalBalls&&current.innings===old.innings&&current.runs===old.runs&&current.wickets===old.wickets){current.extras=old.extras;current.extrasAvailable=old.extrasAvailable;current.lastOutcome=old.lastOutcome;current.commentary=old.commentary;current.recentChips=old.recentChips;}current.lastBatter=old.lastBatter;current.lastBowler=old.lastBowler;current.deliveryLabel=old.deliveryLabel;current.deliveryOutcome=old.deliveryOutcome;}
  let practiceRows:import('./practice-rules').ObservedDelivery[]|null=null;const practiceCorrections:string[]=[];
  if(detail){
   const details=detailedScorecard(f,teamA,teamB);

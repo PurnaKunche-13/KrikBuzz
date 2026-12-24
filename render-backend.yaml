@@ -70,4 +70,8 @@ services:
           envVarKey: DATABASE_URL
       - key: SPORTMONKS_API_TOKEN
         sync: false
+      - key: SPORTMONKS_POLL_MS
+        value: "2500"
+      - key: SPORTMONKS_MAX_CALLS_PER_HOUR
+        value: "1800"
 

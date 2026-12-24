@@ -94,7 +94,7 @@ export class LiveService implements OnModuleInit,OnModuleDestroy{
 }
 @Controller('matches')
 export class MatchController{
- constructor(private db:Db,private provider:SportmonksService){}
+ constructor(private db:Db,private provider:SportmonksService,private fast:FastScoreService){}
  private listing?:{expires:number;rows:Promise<unknown>};
  @Get()list(@Query('compact')compact?:string){
   const fetchRows=()=>this.db.match.findMany({where:{source:matchSource()},orderBy:[{completedAt:'desc'},{startsAt:'asc'}]}).then(rows=>rows.map(correctStoredStatus));
@@ -108,6 +108,11 @@ export class MatchController{
  }
  @Get('schedule')async schedule(){const matches=await this.db.match.findMany({where:{source:matchSource()},orderBy:{startsAt:'asc'}});const completed=cricketMode()==='demo'?await this.db.ballEvent.findMany({where:{match:{source:'demo'},score:{path:['status'],equals:'COMPLETE'}},orderBy:{createdAt:'desc'},take:100}):[];return {matches:matches.map(correctStoredStatus),completed};}
  private reads=new PublicReads();
+ // Fast Redis snapshot for reconnecting browsers. No extra cricket API calls.
+ @Get(':id/headline')async headline(@Param('id') id:string){
+  if(matchSource()!=='sportmonks'||!/^sm-\d+$/.test(id))return {snapshot:null};
+  return this.reads.read('headline:'+id,500,async()=>({snapshot:await this.fast.latest(id)}));
+ }
  @Get(':id')async one(@Param('id') id:string){return this.reads.read('card:'+id,400,async()=>{const m=await this.db.match.findFirst({where:{id,source:matchSource()}});if(!m)throw new NotFoundException('Match not found');this.provider.requestDetail(id);return correctStoredStatus(m);});}
  @Get(':id/events')async events(@Param('id') id:string,@Query('after') after='0',@Query('tail') tail?:string){
   const n=Number(after);if(!Number.isSafeInteger(n)||n<0)throw new BadRequestException('Invalid cursor');
