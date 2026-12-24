@@ -4,6 +4,7 @@ import { Module, Controller, Get, ServiceUnavailableException } from '@nestjs/co
 import { NestFactory, APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { Db } from './db';
+import { RewardImageController } from './reward-image';
 import { AuthService,AuthController,AuthGuard } from './auth';
 import { LiveService,LiveGateway,MatchController } from './live';
 import { AdminController,PredictionController,LeaderboardController,RewardsController,PlatformController } from './fans';
@@ -19,11 +20,11 @@ import {NotificationController,NotificationWorker} from './notifications';
 class Health{
  private reads=new PublicReads(); constructor(private db:Db,private fast:FastScoreService){}
  @Get('health')health(){return this.reads.read('health',1000,async()=>{
-  try{await Promise.all([this.db.$queryRaw`SELECT 1`,this.fast.ping()]);return {status:'ok',release:'0.15.5',deployment:process.env.KB_SINGLE_SITE==='true'?'combined':'api'};}
+  try{await Promise.all([this.db.$queryRaw`SELECT 1`,this.fast.ping()]);return {status:'ok',release:'0.15.6',deployment:process.env.KB_SINGLE_SITE==='true'?'combined':'api'};}
   catch{throw new ServiceUnavailableException('Database or Redis unavailable');}
  });}
 }
-@Module({imports:[ThrottlerModule.forRoot([{ttl:60000,limit:300}])],controllers:[CricketDataController,CommentaryController,NotificationController,CommunityController,Health,AuthController,MatchController,PredictionController,LeaderboardController,RewardsController,PlatformController,AdminController],providers:[FastScoreService,SportmonksService,CommentaryWorker,NotificationWorker,Db,AuthService,AuthGuard,LiveService,LiveGateway,{provide:APP_GUARD,useClass:ThrottlerGuard}]})
+@Module({imports:[ThrottlerModule.forRoot([{ttl:60000,limit:300}])],controllers:[RewardImageController,CricketDataController,CommentaryController,NotificationController,CommunityController,Health,AuthController,MatchController,PredictionController,LeaderboardController,RewardsController,PlatformController,AdminController],providers:[FastScoreService,SportmonksService,CommentaryWorker,NotificationWorker,Db,AuthService,AuthGuard,LiveService,LiveGateway,{provide:APP_GUARD,useClass:ThrottlerGuard}]})
 class AppModule{}
 async function main(){
  checkConfig(process.env);

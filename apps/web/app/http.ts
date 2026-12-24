@@ -1,4 +1,5 @@
 import {apiOrigin} from './origin';
+import {prepareRewardUpload} from './reward-image-client';
 const single=typeof document!=='undefined'&&document.documentElement.dataset.api==='/api';
 export const API=single?'/api':typeof document==='undefined'?'':apiOrigin(document.documentElement.dataset.api,location.protocol==='https:'||location.hostname.endsWith('.onrender.com'),location.origin);
 export const configError='No valid API address. Set PUBLIC_API_URL on the website to the separate HTTPS API origin and restart the web service.';
@@ -33,8 +34,18 @@ export async function request<T=any>(path:string,token='',method='GET',body?:unk
  return readResponse<T>(response,path);
 }
 
+// Stored photo paths are independent of Render hostnames and API deployment topology.
+export function rewardImageSrc(value:string|undefined|null){
+ if(!value)return '';
+ if(/^\/reward-images\/[a-f0-9]{64}\.webp$/.test(value))return API?API+value:'';
+ return /^https:\/\//i.test(value)?value:'';
+}
 export async function uploadRewardImage(file:File,token:string){
- const form=new FormData();form.append('image',file);
- const response=await fetch((single?'/api':'/kb-api')+'/admin/reward-image',{method:'POST',headers:{Authorization:'Bearer '+token},body:form,signal:AbortSignal.timeout(45000),redirect:'error'});
- return readResponse<{imageUrl:string;bytes:number}>(response,'/admin/reward-image');
+ const prepared=await prepareRewardUpload(file);
+ const form=new FormData();form.append('image',prepared);
+ let response:Response;
+ try{
+  response=await fetch((single?'/api':'/kb-api')+'/admin/reward-image',{method:'POST',headers:{Authorization:'Bearer '+token},body:form,signal:AbortSignal.timeout(45000),redirect:'error'});
+ }catch{throw new Error('Image upload did not finish. Check your connection and retry.');}
+ return readResponse<{imageUrl:string;bytes:number;width:number;height:number;format:string}>(response,'/admin/reward-image');
 }

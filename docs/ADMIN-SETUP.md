@@ -32,3 +32,6 @@ If both allowlists are empty, all otherwise valid users are fans; no administrat
 
 ## Verification and limits
 Local unit tests check role decisions, catalogue validation and stale edits; TypeScript build checks do not prove your Google/Supabase configuration. Run the new script and retry with your real account. Production auth/session, Windows script execution, migration against your database, provider API logos and performance were not verified.
+
+## Product photo upload (v0.15.6)
+See [Reward photo upload](REWARD-IMAGE-UPLOAD.md). Upload directly from the product form; images are converted to 640 × 640 WebP and stored using your existing database. No additional Supabase Storage configuration is needed.

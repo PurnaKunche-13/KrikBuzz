@@ -1,24 +1,58 @@
-import {BadRequestException, ServiceUnavailableException} from '@nestjs/common';
-import {randomUUID} from 'node:crypto';
+import {BadRequestException, Controller, Get, NotFoundException, Param, Res, ServiceUnavailableException, StreamableFile} from '@nestjs/common';
+import {createHash} from 'node:crypto';
 import sharp from 'sharp';
+import {Db} from './db';
+import {PublicReads} from './runtime';
+
 export const MAX_IMAGE_BYTES=10*1024*1024;
+export const IMAGE_SIZE=640;
+export const MAX_STORED_IMAGE_BYTES=256*1024;
+const IMAGE_PATH=/^\/reward-images\/([a-f0-9]{64})\.webp$/;
+export const rewardImageId=(path:string)=>IMAGE_PATH.exec(path)?.[1];
+const fileId=/^([a-f0-9]{64})\.webp$/;
+
+// Admin uploads are decoded on the server, EXIF-oriented and stripped of metadata.
+// A square transparent canvas preserves the whole product instead of cropping it.
 export async function optimizeRewardImage(input:Buffer){
  if(!input.length||input.length>MAX_IMAGE_BYTES)throw new BadRequestException('Choose an image up to 10 MB');
  try{
   const image=sharp(input,{limitInputPixels:25_000_000,failOn:'warning'});
   const meta=await image.metadata();
   if(!['jpeg','png','webp'].includes(meta.format||'')||(meta.pages||1)>1)throw Error('Unsupported format');
-  return await image.rotate().resize({width:1200,height:1200,fit:'inside',withoutEnlargement:true}).webp({quality:80}).toBuffer();
- }catch{throw new BadRequestException('Invalid image. Use a static JPG, PNG or WebP image up to 25 megapixels.');}
+  const resized=image.rotate().resize({width:IMAGE_SIZE,height:IMAGE_SIZE,fit:'contain',background:{r:0,g:0,b:0,alpha:0}});
+  for(const quality of [80,65,45]){
+   const result=await resized.clone().webp({quality,effort:3}).toBuffer();
+   if(result.length<=MAX_STORED_IMAGE_BYTES)return result;
+  }
+  throw Error('Image too complex');
+ }catch{throw new BadRequestException('Unable to optimize this image. Use a static JPG, PNG or WebP up to 25 megapixels and 10 MB.');}
 }
-export async function storeRewardImage(input:Buffer){
- const url=process.env.SUPABASE_URL?.replace(/\/$/,'');
- const key=process.env.SUPABASE_SERVICE_ROLE_KEY;
- if(!url||!key)throw new ServiceUnavailableException('Reward image storage is not configured');
+
+// Keep compressed binary assets separate from product records. The content hash is
+// immutable, so duplicate uploads reuse the same row and URL, including after restart.
+export async function storeRewardImage(db:Pick<Db,'rewardImage'>,input:Buffer){
  const bytes=await optimizeRewardImage(input);
- const path='reward-images/'+randomUUID()+'.webp';
- let response:Response;
- try{response=await fetch(url+'/storage/v1/object/'+path,{method:'POST',headers:{apikey:key,...(key.startsWith('sb_secret_')?{}:{Authorization:'Bearer '+key}),'Content-Type':'image/webp','Cache-Control':'31536000','x-upsert':'false'},body:new Uint8Array(bytes),signal:AbortSignal.timeout(20000)});}catch{throw new ServiceUnavailableException('Image storage unavailable; retry later');}
- if(!response.ok)throw new ServiceUnavailableException('Image storage rejected the upload. Check the reward-images bucket and server credentials.');
- return {imageUrl:url+'/storage/v1/object/public/'+path,bytes:bytes.length};
+ const id=createHash('sha256').update(bytes).digest('hex');
+ try{
+  await db.rewardImage.createMany({data:{id,data:bytes},skipDuplicates:true});
+ }catch{
+  throw new ServiceUnavailableException('Image could not be saved to the database. Check database connectivity and apply the latest Prisma migration.');
+ }
+ return {imageUrl:'/reward-images/'+id+'.webp',bytes:bytes.length,width:IMAGE_SIZE,height:IMAGE_SIZE,format:'webp'};
+}
+
+@Controller('reward-images')
+export class RewardImageController{
+ private reads=new PublicReads(24);
+ constructor(private db:Db){}
+ @Get(':filename')
+ async image(@Param('filename') filename:string,@Res({passthrough:true}) response:{setHeader(name:string,value:string):void}){
+  const id=fileId.exec(filename)?.[1];
+  if(!id)throw new NotFoundException('Image not found');
+  const row=await this.reads.read(id,60000,async()=>{const item=await this.db.rewardImage.findUnique({where:{id},select:{data:true}});if(!item)throw new NotFoundException('Image not found');return item;});
+  response.setHeader('X-Content-Type-Options','nosniff');
+  response.setHeader('Cache-Control','public, max-age=31536000, immutable');
+  const data=Buffer.from(row.data);
+  return new StreamableFile(data,{type:'image/webp',length:data.length});
+ }
 }

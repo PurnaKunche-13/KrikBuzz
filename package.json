@@ -1,6 +1,6 @@
 {
   "name": "krikbuzz-live",
-  "version": "0.15.5",
+  "version": "0.15.6",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -13,7 +13,8 @@
     "db:push": "npm run db:push -w @krikbuzz/api",
     "test:smoke": "node tests/smoke.mjs",
     "test:deployment": "node --test tests/deployment-check.test.mjs",
-    "check:deployment": "node tests/deployment-check.mjs"
+    "check:deployment": "node tests/deployment-check.mjs",
+    "test:reward-image-http": "node tests/reward-image-http.cjs"
   },
   "engines": {
     "node": ">=22"

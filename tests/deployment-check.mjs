@@ -14,10 +14,10 @@ async function read(path){
 }
 const [home,admin,health,feed,matches,guard]=await Promise.all(['/','/admin','/api/health','/api/cricket-data/status','/api/matches?compact=1','/api/auth/me'].map(read));
 check(home.status===200,'Website responds (HTTP '+home.status+')');
-check(home.raw.includes('data-release="0.15.5"'),'Expected frontend release 0.15.5');
+check(home.raw.includes('data-release="0.15.6"'),'Expected frontend release 0.15.6');
 check(home.raw.includes('data-api="/api"'),'Website uses same-origin API /api');
 check(admin.status===200&&admin.raw.includes('data-api="/api"'),'Admin page uses same-origin API');
-check(health.status===200&&health.json?.status==='ok'&&health.json?.release==='0.15.5'&&health.json?.deployment==='combined','Combined API, PostgreSQL and Redis healthy (HTTP '+health.status+')');
+check(health.status===200&&health.json?.status==='ok'&&health.json?.release==='0.15.6'&&health.json?.deployment==='combined','Combined API, PostgreSQL and Redis healthy (HTTP '+health.status+')');
 check(feed.status===200&&feed.json?.mode==='real','Real cricket feed endpoint (HTTP '+feed.status+')');
 if(feed.json?.mode==='real'){
   check(feed.json.configured===true&&feed.json.health==='connected','Provider connected: '+String(feed.json.health)+(feed.json.message?' — '+feed.json.message:''));

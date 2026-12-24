@@ -21,3 +21,11 @@ test('successful catalogue edit changes version and audits action',async()=>{
  assert.equal((await c.update('item',req as any,{...product,version:1})).version,2);
  assert.deepEqual(condition.where,{id:'item',version:1});assert.deepEqual(condition.data.version,{increment:1});assert.equal(audit.data.action,'UPDATE_REWARD');
 });
+test('internal reward image references accept only immutable WebP paths, and unknown files cannot be attached',async()=>{
+ const path='/reward-images/'+'a'.repeat(64)+'.webp';
+ assert.equal(rewardSchema.safeParse({...product,imageUrl:path}).success,true);
+ for(const imageUrl of ['/reward-images/evil.webp','/api/admin/audit','//evil.test/a.webp','data:image/svg+xml,test'])assert.equal(rewardSchema.safeParse({...product,imageUrl}).success,false);
+ const tx={rewardImage:{findUnique:async()=>null},reward:{create:async()=>{throw Error('must not create')}}};
+ const c=new AdminController({$transaction:async(fn:any)=>fn(tx)} as any);
+ await assert.rejects(c.create(req as any,{...product,imageUrl:path}),/Uploaded photo not found/);
+});

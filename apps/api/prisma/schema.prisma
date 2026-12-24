@@ -246,3 +246,10 @@ model PracticePrediction {
   @@index([matchId,targetBallId])
   @@index([userId,createdAt])
 }
+
+// Compressed immutable reward photos, not returned in catalogue JSON.
+model RewardImage {
+  id String @id
+  data Bytes
+  createdAt DateTime @default(now())
+}

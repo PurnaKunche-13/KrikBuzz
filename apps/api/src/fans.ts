@@ -1,6 +1,6 @@
 import {practiceActive,type ObservedDelivery} from './practice-rules';
 import {FileInterceptor} from '@nestjs/platform-express';
-import {MAX_IMAGE_BYTES,storeRewardImage} from './reward-image';
+import {MAX_IMAGE_BYTES,storeRewardImage,rewardImageId} from './reward-image';
 import { Controller, Get, Post, Body, Req, UseGuards, ConflictException, NotFoundException, BadRequestException, Param, Put, Query, Delete, UseInterceptors, UploadedFile } from '@nestjs/common';
 import { z } from 'zod';
 import { AuthGuard, AuthRequest, Roles, userSelect } from './auth';
@@ -111,7 +111,7 @@ export class RewardsController{
   });
  }
 }
-export const rewardSchema=z.object({name:z.string().trim().min(2).max(100),description:z.string().trim().max(500),cost:z.number().int().min(1).max(1000000),stock:z.number().int().min(0).max(100000),active:z.boolean(),category:z.string().trim().min(1).max(60).default('Cricket'),imageUrl:z.string().trim().max(2048).refine(v=>!v||(/^https:\/\//i.test(v)&&z.string().url().safeParse(v).success),'Image must be an HTTPS URL').default('')});
+export const rewardSchema=z.object({name:z.string().trim().min(2).max(100),description:z.string().trim().max(500),cost:z.number().int().min(1).max(1000000),stock:z.number().int().min(0).max(100000),active:z.boolean(),category:z.string().trim().min(1).max(60).default('Cricket'),imageUrl:z.string().trim().max(2048).refine(v=>!v||!!rewardImageId(v)||(/^https:\/\//i.test(v)&&z.string().url().safeParse(v).success),'Choose an uploaded photo or an HTTPS image URL').default('')});
 const updateRewardSchema=rewardSchema.extend({version:z.number().int().min(0)});
 const platformSchema=z.object({title:z.string().trim().min(2).max(100),message:z.string().trim().min(1).max(1500),active:z.boolean()});
 @Controller('platform')
@@ -139,10 +139,11 @@ export class AdminController{
   const {paused}=parse(z.object({paused:z.boolean()}),body);
   return this.db.$transaction(async tx=>{await lockMatch(tx,id);if(!await tx.match.findFirst({where:{id,source:'demo'}})||cricketMode()!=='demo')throw new BadRequestException('Real fixtures cannot be simulated or paused.');const m=await tx.match.update({where:{id},data:{paused,nextBallAt:new Date(Date.now()+BALL_INTERVAL)}});await tx.audit.create({data:{actorId:req.user.id,action:paused?'PAUSE':'RESUME',target:id}});return m;});
  }
- @Post('reward-image')@UseInterceptors(FileInterceptor('image',{limits:{fileSize:MAX_IMAGE_BYTES,files:1,fields:0,parts:2}}))async uploadRewardImage(@UploadedFile() file?:{buffer:Buffer}){if(!file?.buffer)throw new BadRequestException('Choose an image');return storeRewardImage(file.buffer);}
- @Post('rewards')async create(@Req() req:AuthRequest,@Body() body:unknown){const data=parse(rewardSchema,body);return this.db.$transaction(async tx=>{const r=await tx.reward.create({data});await tx.audit.create({data:{actorId:req.user.id,action:'CREATE_REWARD',target:r.id}});return r;});}
+ private async validateRewardImage(tx:Prisma.TransactionClient,path:string){const id=rewardImageId(path);if(id&&!await tx.rewardImage.findUnique({where:{id},select:{id:true}}))throw new BadRequestException('Uploaded photo not found. Choose the image again.');}
+ @Post('reward-image')@UseInterceptors(FileInterceptor('image',{limits:{fileSize:MAX_IMAGE_BYTES,files:1,fields:0,parts:2}}))async uploadRewardImage(@UploadedFile() file?:{buffer:Buffer}){if(!file?.buffer)throw new BadRequestException('Choose an image');return storeRewardImage(this.db,file.buffer);}
+ @Post('rewards')async create(@Req() req:AuthRequest,@Body() body:unknown){const data=parse(rewardSchema,body);return this.db.$transaction(async tx=>{await this.validateRewardImage(tx,data.imageUrl);const r=await tx.reward.create({data});await tx.audit.create({data:{actorId:req.user.id,action:'CREATE_REWARD',target:r.id}});return r;});}
  @Put('rewards/:id')async update(@Param('id') id:string,@Req() req:AuthRequest,@Body() body:unknown){const {version,...data}=parse(updateRewardSchema,body);return this.db.$transaction(async tx=>{
-  const result=await tx.reward.updateMany({where:{id,version},data:{...data,version:{increment:1}}});
+  await this.validateRewardImage(tx,data.imageUrl);const result=await tx.reward.updateMany({where:{id,version},data:{...data,version:{increment:1}}});
   if(!result.count){if(!await tx.reward.findUnique({where:{id}}))throw new NotFoundException();throw new ConflictException('Inventory changed since you opened this product. Reload the product and try again.');}
   const r=await tx.reward.findUniqueOrThrow({where:{id}});await tx.audit.create({data:{actorId:req.user.id,action:'UPDATE_REWARD',target:r.id}});return r;
  });}
