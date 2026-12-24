@@ -245,6 +245,8 @@ model PracticePrediction {
   @@index([matchId,status,innings])
   @@index([matchId,targetBallId])
   @@index([userId,createdAt])
+  @@index([userId,settledAt,createdAt,id])
+  @@index([userId,matchId,createdAt])
 }
 
 // Compressed immutable reward photos, not returned in catalogue JSON.

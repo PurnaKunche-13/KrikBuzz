@@ -8,3 +8,6 @@ Not implemented: new market categories and verified live market adapter, streaks
 Validation: standalone scoring assertions and deployment-check unit tests only. Full dependency install/build and browser/database tests were not completed in this environment. Existing test results from earlier releases are not evidence for this release.
 
 To verify locally: npm ci; npm run db:generate; npm test; npm run build; npm run test:deployment. Use existing local configuration and run-app.bat. Do not overwrite .env or reset database. Render instructions remain in START-HERE.md; use a staging service first. No live deployment was performed.
+
+## v0.15.7 scoring update
+Incorrect predictions now deduct up to 3 available points with a zero floor. Real-match practice uses its separate balance; redeemable timed markets remain closed without verified cutoffs. See [Practice points](PRACTICE-POINTS.md).

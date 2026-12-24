@@ -1,4 +1,5 @@
 import { settleDelivery } from './settlement';
+import {clampedDelta,WRONG_PREDICTION_PENALTY} from './points';
 import {isApi,isWorker,PublicReads} from './runtime';
 import { Injectable, OnModuleInit, OnModuleDestroy, Logger, Controller, Get, Param, Query, NotFoundException, BadRequestException } from '@nestjs/common';
 import { WebSocketGateway, WebSocketServer, SubscribeMessage, ConnectedSocket, MessageBody } from '@nestjs/websockets';
@@ -79,7 +80,7 @@ export class LiveService implements OnModuleInit,OnModuleDestroy{
       if(score.completedOver){
         const o=score.completedOver,actual=overOutcome(o.runs);
         const pendingOver=await tx.overPrediction.findMany({where:{matchId:m.id,game:o.game,innings:o.innings,over:o.over,points:null},orderBy:{userId:'asc'}});
-        for(const p of pendingOver){await lockUser(tx,p.userId);const delta=p.outcome===actual?40:0;await tx.overPrediction.update({where:{id:p.id},data:{actual,points:delta}});await tx.ledger.create({data:{userId:p.userId,kind:'PREDICTION',reference:'over:'+p.id,delta}});await tx.user.update({where:{id:p.userId},data:{points:{increment:delta}}});}
+        for(const p of pendingOver){await lockUser(tx,p.userId);const user=await tx.user.findUniqueOrThrow({where:{id:p.userId},select:{points:true}});const delta=clampedDelta(user.points,p.outcome===actual?40:-WRONG_PREDICTION_PENALTY);await tx.overPrediction.update({where:{id:p.id},data:{actual,points:delta}});await tx.ledger.create({data:{userId:p.userId,kind:'PREDICTION',reference:'over:'+p.id,delta}});await tx.user.update({where:{id:p.userId},data:{points:{increment:delta}}});}
       }
       await tx.eventOutbox.create({data:{id:event.id,matchId:m.id,sequence:event.sequence,payload:JSON.parse(JSON.stringify(event))}});
       await tx.match.update({where:{id:m.id},data:{sequence:score.sequence,score:score as unknown as Prisma.InputJsonValue,nextBallAt:next,...(!m.repeat&&score.status==='COMPLETE'?{completedAt:new Date()}:{})}});

@@ -9,7 +9,7 @@ test('waits for the third delivery, including illegal deliveries',()=>{
  const two=[...start,row('4','WIDE',false),row('5','NO_BALL',false)];
  assert.equal(practiceResult(pick,two),null);
  const actual=practiceResult(pick,[...two,row('6','FOUR')]);assert.deepEqual(actual,{status:'CORRECT',actual:'FOUR',points:30,targetBallId:'6'});
- assert.equal(practiceResult({...pick,outcome:'SIX'},[...two,row('6','FOUR')])?.points,0);
+ assert.equal(practiceResult({...pick,outcome:'SIX'},[...two,row('6','FOUR')])?.points,-3);
 });
 test('changed prefix or unknown result is void; short snapshots wait',()=>{
  assert.equal(practiceResult(pick,[row('1')]),null);

@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {predictionPoints,OUTCOMES} from './engine';
+import {WRONG_PREDICTION_PENALTY} from './points';
 import type {Outcome,Score} from '@krikbuzz/contracts';
 export type ObservedDelivery={id:string;outcome:Outcome;legal:boolean};
 export const prefixKey=(ids:string[])=>createHash('sha256').update(JSON.stringify(ids)).digest('hex');
@@ -16,5 +17,5 @@ export function practiceResult(p:{anchorKey:string;anchorCount:number;outcome:st
  const target=rows[p.anchorCount+2];
  if(!target)return null;
  if(!OUTCOMES.includes(target.outcome as typeof OUTCOMES[number]))return {status:'VOID',actual:'VOID',points:0,targetBallId:target.id};
- return {status:p.outcome===target.outcome?'CORRECT':'INCORRECT',actual:target.outcome,points:predictionPoints(p.outcome as Outcome,target.outcome),targetBallId:target.id};
+ return {status:p.outcome===target.outcome?'CORRECT':'INCORRECT',actual:target.outcome,points:p.outcome===target.outcome?predictionPoints(p.outcome as Outcome,target.outcome):-WRONG_PREDICTION_PENALTY,targetBallId:target.id};
 }

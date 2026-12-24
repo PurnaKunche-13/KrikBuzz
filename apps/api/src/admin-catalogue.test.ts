@@ -29,3 +29,11 @@ test('internal reward image references accept only immutable WebP paths, and unk
  const c=new AdminController({$transaction:async(fn:any)=>fn(tx)} as any);
  await assert.rejects(c.create(req as any,{...product,imageUrl:path}),/Uploaded photo not found/);
 });
+test('voiding a credited prediction cannot overdraw the wallet or deduct twice',async()=>{
+ const prediction={id:'pred',matchId:'m',userId:'u',points:30,actual:'FOUR'};
+ let points=2;const ledger:number[]=[];
+ const tx={$queryRaw:async()=>[],prediction:{findUnique:async()=>prediction,findUniqueOrThrow:async()=>prediction,update:async({data}:any)=>{Object.assign(prediction,data);}},user:{findUniqueOrThrow:async()=>({points}),update:async({data}:any)=>{points+=data.points.increment;}},ledger:{create:async({data}:any)=>{ledger.push(data.delta);}},audit:{create:async()=>({})}};
+ const c=new AdminController({$transaction:async(fn:any)=>fn(tx)} as any);
+ await c.voidPrediction('ball','pred',req as any);assert.equal(points,0);assert.deepEqual(ledger,[-2]);assert.equal(prediction.actual,'VOID');
+ await c.voidPrediction('ball','pred',req as any);assert.equal(points,0);assert.deepEqual(ledger,[-2]);
+});

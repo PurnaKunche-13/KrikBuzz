@@ -1,6 +1,6 @@
 {
   "name": "krikbuzz-live",
-  "version": "0.15.6",
+  "version": "0.15.7",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -14,7 +14,8 @@
     "test:smoke": "node tests/smoke.mjs",
     "test:deployment": "node --test tests/deployment-check.test.mjs",
     "check:deployment": "node tests/deployment-check.mjs",
-    "test:reward-image-http": "node tests/reward-image-http.cjs"
+    "test:reward-image-http": "node tests/reward-image-http.cjs",
+    "test:practice-http": "node tests/practice-wallet-http.cjs"
   },
   "engines": {
     "node": ">=22"

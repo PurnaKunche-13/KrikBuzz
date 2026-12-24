@@ -13,11 +13,20 @@ test('real-match practice confirmation, duplicate lock, settlement, replay and c
  const score={status:'LIVE',providerStatus:'1st Innings',innings:1,legalBalls:3,runs:0,wickets:0,scoreAvailable:true} as Score;
  const match={source:'sportmonks',paused:false,completedAt:null,score};
  const picks:any[]=[];
- const db:any={$queryRaw:async()=>[],match:{findUnique:async()=>match},practiceCursor:{findUnique:async()=>cursor,upsert:async({update}:any)=>{cursor={...cursor,...update};}},practicePrediction:{
-  findUnique:async({where}:any)=>picks.find(p=>Object.entries(where.userId_matchId_innings_anchorCount).every(([k,v])=>p[k]===v)),
-  create:async({data}:any)=>{const p={id:'p'+picks.length,status:'PENDING',points:null,actual:null,...data};picks.push(p);return p;},
-  findMany:async()=>picks,groupBy:async({where}:any)=>Array.from(new Map<string,any>(picks.filter(p=>p.innings===where.innings&&where.OR.some((o:any)=>o.status===p.status||o.targetBallId?.in?.includes(p.targetBallId))).map(p=>[p.anchorKey+':'+p.anchorCount+':'+p.outcome,{anchorKey:p.anchorKey,anchorCount:p.anchorCount,outcome:p.outcome}])).values()),
-  updateMany:async({where,data}:any)=>{if(where.anchorKey){const rows=picks.filter(p=>p.anchorKey===where.anchorKey&&p.anchorCount===where.anchorCount&&p.outcome===where.outcome&&where.OR.some((o:any)=>o.status===p.status||o.targetBallId?.in?.includes(p.targetBallId)));for(const r of rows)Object.assign(r,data);return {count:rows.length};}return {count:0};},aggregate:async()=>({_sum:{points:picks.reduce((n,p)=>n+(p.points||0),0)}})}};
+ const fields=['anchorKey','anchorCount','outcome','status','actual','targetBallId','points'];
+ const fits=(p:any,where:any):boolean=>Object.entries(where).every(([k,v]:[string,any])=>{
+  if(k==='OR')return v.some((x:any)=>fits(p,x));
+  if(v!==null&&typeof v==='object')return ('in' in v?v.in.includes(p[k]):'not' in v?p[k]!==v.not:'lt' in v?p[k]<v.lt:true);
+  return p[k]===v;
+ });
+ const db:any={$queryRaw:async()=>[],match:{findUnique:async()=>match,findMany:async()=>[{id:'sm-1',teamA:'Team A',teamB:'Team B'}]},practiceCursor:{findUnique:async()=>cursor,upsert:async({update}:any)=>{cursor={...cursor,...update};}},practicePrediction:{
+  findUnique:async({where}:any)=>picks.find(p=>fits(p,where.userId_matchId_innings_anchorCount)),
+  create:async({data}:any)=>{const p={id:'p'+picks.length,status:'PENDING',points:null,actual:null,targetBallId:null,settledAt:null,createdAt:new Date(),...data};picks.push(p);return p;},
+  count:async({where}:any)=>picks.filter(p=>fits(p,where)).length,
+  findMany:async({where,skip=0,take}:any)=>picks.filter(p=>fits(p,where)).slice(skip,take===undefined?undefined:skip+take),
+  groupBy:async({where}:any)=>Array.from(new Map<string,any>(picks.filter(p=>fits(p,where)).map(p=>[JSON.stringify(fields.map(k=>p[k])),Object.fromEntries(fields.map(k=>[k,p[k]]))])).values()),
+  updateMany:async({where,data}:any)=>{const rows=picks.filter(p=>fits(p,where));for(const r of rows)Object.assign(r,data);return {count:rows.length};}
+ }};
  db.$transaction=async(fn:any)=>fn(db);
  const c=new PredictionController(db),req={user:{id:'u'}} as any;
  const body={key,innings:1,count:3,outcome:'FOUR'};
@@ -31,9 +40,17 @@ test('real-match practice confirmation, duplicate lock, settlement, replay and c
  const sc={...score,legalBalls:5,runs:5};
  await updatePractice(db,'sm-1',sc,next,Date.now(),[]);
  assert.equal(p.points,30);assert.equal(p.status,'CORRECT');
+ const firstSettlement=p.settledAt;
+ const history=await c.practiceSummary(req,'1');
+ assert.equal(history.wallet.available,30);assert.equal(history.rows[0].appliedPoints,30);assert.equal(history.rows[0].balanceAfter,30);assert.equal(history.rows[0].matchName,'Team A vs Team B');
+ assert.equal((await c.practiceSummary(req2,'1')).count,0);
  await updatePractice(db,'sm-1',sc,next,Date.now(),[]);assert.equal(p.points,30);
  await updatePractice(db,'sm-1',{...sc,runs:7},[...next.slice(0,-1),row('6','SIX')],Date.now(),['6']);
- assert.equal(p.points,0);assert.equal(p.status,'INCORRECT');
+ assert.equal(p.points,-3);assert.equal(p.status,'INCORRECT');assert.equal(p.settledAt,firstSettlement);
  assert.equal((await c.practiceState(req,'sm-1')).points,0);
+ const corrected=await c.practiceSummary(req,'1');assert.equal(corrected.wallet.available,0);assert.equal(corrected.rows[0].appliedPoints,0);assert.equal(corrected.rows[0].nominalPoints,-3);
+ // Previously incorrect prediction is not charged twice or treated as debt.
+ await updatePractice(db,'sm-1',{...sc,runs:7},[...next.slice(0,-1),row('6','SIX')],Date.now(),['6']);
+ assert.equal((await c.practiceSummary(req,'1')).wallet.available,0);
  // No wallet or ledger adapter exists in this test; accidental crediting would throw.
 });

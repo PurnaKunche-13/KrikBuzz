@@ -1,7 +1,9 @@
 import {practiceActive,type ObservedDelivery} from './practice-rules';
+import {readPracticeWallet,decoratePractice} from './practice-wallet';
+import {clampedDelta} from './points';
 import {FileInterceptor} from '@nestjs/platform-express';
 import {MAX_IMAGE_BYTES,storeRewardImage,rewardImageId} from './reward-image';
-import { Controller, Get, Post, Body, Req, UseGuards, ConflictException, NotFoundException, BadRequestException, Param, Put, Query, Delete, UseInterceptors, UploadedFile } from '@nestjs/common';
+import { Controller, Get, Post, Body, Req, Header, UseGuards, ConflictException, NotFoundException, BadRequestException, Param, Put, Query, Delete, UseInterceptors, UploadedFile } from '@nestjs/common';
 import { z } from 'zod';
 import { AuthGuard, AuthRequest, Roles, userSelect } from './auth';
 import { Db,lockMatch,lockUser } from './db';
@@ -40,9 +42,20 @@ export class PredictionController{
   const rows=c.deliveries as ObservedDelivery[];
   return {open:true,reason:'',key:c.key,innings:c.innings,count:rows.length};
  }
- @Get('practice/:matchId')async practiceState(@Req() req:AuthRequest,@Param('matchId') matchId:string){
-  const [m,c,rows,total]=await Promise.all([this.db.match.findUnique({where:{id:matchId}}),this.db.practiceCursor.findUnique({where:{matchId}}),this.db.practicePrediction.findMany({where:{userId:req.user.id,matchId},orderBy:{createdAt:'desc'},take:30}),this.db.practicePrediction.aggregate({where:{userId:req.user.id},_sum:{points:true}})]);
-  return {...this.practiceWindow(m,c),rows,points:total._sum.points??0};
+ @Get('practice-summary')@Header('Cache-Control','private, no-store')async practiceSummary(@Req() req:AuthRequest,@Query('page') input='1'){
+  const page=parse(z.coerce.number().int().min(1).max(10000),input),pageSize=30,userId=req.user.id;
+  return this.db.$transaction(async tx=>{
+   const [total,rows,count]=await Promise.all([readPracticeWallet(tx,userId),tx.practicePrediction.findMany({where:{userId},orderBy:[{createdAt:'desc'},{id:'desc'}],skip:(page-1)*pageSize,take:pageSize}),tx.practicePrediction.count({where:{userId}})]);
+   const matches=await tx.match.findMany({where:{id:{in:[...new Set(rows.map(p=>p.matchId))]}},select:{id:true,name:true,teamA:true,teamB:true}});
+   const titles=new Map(matches.map(m=>[m.id,m.teamA+' vs '+m.teamB]));
+   return {wallet:total.wallet,rows:rows.map(p=>({...decoratePractice(p,total.applied),matchName:titles.get(p.matchId)||p.matchId})),count,page,pageSize};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
+ @Get('practice/:matchId')@Header('Cache-Control','private, no-store')async practiceState(@Req() req:AuthRequest,@Param('matchId') matchId:string){
+  return this.db.$transaction(async tx=>{
+   const [m,c,rows,total]=await Promise.all([tx.match.findUnique({where:{id:matchId}}),tx.practiceCursor.findUnique({where:{matchId}}),tx.practicePrediction.findMany({where:{userId:req.user.id,matchId},orderBy:[{createdAt:'desc'},{id:'desc'}],take:30}),readPracticeWallet(tx,req.user.id)]);
+   return {...this.practiceWindow(m,c),rows:rows.map(p=>decoratePractice(p,total.applied)),points:total.wallet.available,wallet:total.wallet};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
  @Post('practice/:matchId')async practicePick(@Req() req:AuthRequest,@Param('matchId') matchId:string,@Body() body:unknown){
   const p=parse(z.object({key:z.string().regex(/^[a-f0-9]{64}$/),innings:z.number().int().positive(),count:z.number().int().nonnegative(),outcome:z.enum(OUTCOMES)}),body);
@@ -128,7 +141,7 @@ export class AdminController{
  @Get('audit')audit(){return this.db.audit.findMany({orderBy:{createdAt:'desc'},take:100});}
  @Get('predictions')async predictions(){const [balls,overs]=await Promise.all([this.db.prediction.findMany({orderBy:{createdAt:'desc'},take:100}),this.db.overPrediction.findMany({orderBy:{createdAt:'desc'},take:100})]);return [...balls.map(p=>({...p,market:'ball'})),...overs.map(p=>({...p,market:'over',sequence:p.over}))].sort((a,b)=>b.createdAt.getTime()-a.createdAt.getTime()).slice(0,100);}
  @Put('predictions/:market/:id/void')async voidPrediction(@Param('market') market:string,@Param('id') id:string,@Req() req:AuthRequest){if(!['ball','over'].includes(market))throw new BadRequestException('Unknown market');
- return this.db.$transaction(async tx=>{const before=market==='ball'?await tx.prediction.findUnique({where:{id}}):await tx.overPrediction.findUnique({where:{id}});if(!before)throw new NotFoundException();await lockMatch(tx,before.matchId);const p=market==='ball'?await tx.prediction.findUniqueOrThrow({where:{id}}):await tx.overPrediction.findUniqueOrThrow({where:{id}});if(p.actual==='VOID')return {ok:true};await lockUser(tx,p.userId);const delta=-(p.points||0);if(delta){await tx.user.update({where:{id:p.userId},data:{points:{increment:delta}}});await tx.ledger.create({data:{userId:p.userId,kind:'PREDICTION',reference:'void:'+market+':'+id,delta}});}
+ return this.db.$transaction(async tx=>{const before=market==='ball'?await tx.prediction.findUnique({where:{id}}):await tx.overPrediction.findUnique({where:{id}});if(!before)throw new NotFoundException();await lockMatch(tx,before.matchId);const p=market==='ball'?await tx.prediction.findUniqueOrThrow({where:{id}}):await tx.overPrediction.findUniqueOrThrow({where:{id}});if(p.actual==='VOID')return {ok:true};await lockUser(tx,p.userId);const balance=await tx.user.findUniqueOrThrow({where:{id:p.userId},select:{points:true}});const delta=clampedDelta(balance.points,-(p.points||0));if(delta){await tx.user.update({where:{id:p.userId},data:{points:{increment:delta}}});await tx.ledger.create({data:{userId:p.userId,kind:'PREDICTION',reference:'void:'+market+':'+id,delta}});}
  if(market==='ball')await tx.prediction.update({where:{id},data:{actual:'VOID',points:0}});else await tx.overPrediction.update({where:{id},data:{actual:'VOID',points:0}});await tx.audit.create({data:{actorId:req.user.id,action:'VOID_PREDICTION',target:market+':'+id}});return {ok:true};});}
 
  @Get('community')community(){return this.db.communityItem.findMany({where:{kind:{in:['post','short','debate','comment','chat','local','club','poll']}},orderBy:{createdAt:'desc'},take:100});}

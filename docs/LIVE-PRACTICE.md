@@ -2,11 +2,11 @@
 
 In the real match centre and Predictions page, Google-authenticated fans can choose one of nine outcomes and confirm once for the third recorded delivery after the latest coherent provider snapshot. Wides and no-balls count as deliveries; the target is not three legal balls ahead. The current score display still uses legal overs.
 
-The server validates the match's active status, score and fresh delivery cursor, and stores the locked selection using an atomic transaction and a unique user/match/innings/anchor constraint. If the feed advances during confirmation, the client must pick again. If the delivery feed is incomplete, stale, or play is interrupted, confirmation is unavailable until a valid snapshot arrives. A new innings creates a new scope. Pending predictions are voided on innings change or completion. Correct outcomes earn the shown practice points; incorrect predictions earn zero. Repeated confirmations and provider replays do not duplicate points. Same-innings outcome corrections can revise practice results; the provider's ordered delivery history must remain reliable.
+The server validates the match's active status, score and fresh delivery cursor, and stores the locked selection using an atomic transaction and a unique user/match/innings/anchor constraint. If the feed advances during confirmation, the client must pick again. If the delivery feed is incomplete, stale, or play is interrupted, confirmation is unavailable until a valid snapshot arrives. A new innings creates a new scope. Pending predictions are voided on innings change or completion. As of v0.15.7, correct outcomes earn the shown practice points; incorrect predictions deduct up to 3 available practice points, with a zero floor. Previously settled wrong outcomes with zero penalty are preserved. Repeated confirmations and provider replays do not duplicate points. Same-innings outcome corrections can revise practice results; the provider's ordered delivery history must remain reliable.
 
 **Important:** The existing real-match provider integration has no trustworthy pre-delivery cutoff signals. A third-delivery buffer does not prove a target has not happened in the stadium. This is therefore a recreational, non-redeemable practice mode, not a fair timed contest. It does not credit the wallet, leaderboard, streak rewards or merchandise redemption. Existing reward-bearing real-match markets remain closed. Do not enable the simulator against your production wallet database. A trusted pre-delivery event source and separately verified settlement integration is required before offering points redeemable for merchandise on real matches.
 
-Practice picks and results use authenticated HTTP, with a background refresh roughly every 6–7 seconds on the visible page and a manual refresh. Live score WebSocket behavior is unchanged. Provider ingestion delays and missing ball histories can delay or prevent matching; sub-second practice settlement is not claimed.
+Practice picks and results use authenticated HTTP, with a refresh after observed delivery sequence changes, a background refresh roughly every 6–7 seconds on the visible card and manual refresh. My Prediction History and My Points refresh automatically as well. Live score WebSocket behavior is unchanged. Provider ingestion delays and missing ball histories can delay or prevent matching; sub-second practice settlement is not claimed.
 
 ## Upgrade existing Render service
 
@@ -21,3 +21,5 @@ No new environment variable, paid worker, or cricket provider is required for pr
 ## Verification
 
 See the focused practice rules and controller/service integration tests under apps/api/src. They include transaction doubles rather than a live Supabase instance. Production credentials and a verified live provider test were not available in the build environment.
+
+See [Practice points and prediction history](PRACTICE-POINTS.md) for the v0.15.7 balance and correction rules.
