@@ -40,3 +40,25 @@ API TypeScript and Next.js production builds passed. 27 backend and 7 web unit t
 ## v0.13.0
 
 Production web and API builds succeeded. 34 API and 9 web tests passed. A local run used PostgreSQL, Redis, Next.js, NestJS and test HTTP responses for Supabase identity and chat completions. Checks passed for profile defaults and persistence, reminder creation/list/deletion, upcoming match lookup, AI response parsing, admin overview, fan denial, product creation, editing, storefront price and announcement visibility. Tests covered AI limits, malformed JSON and provider failures. Real OAuth, provider availability, native clients, Windows Docker, hosted Render and browser interactions remain unverified.
+
+## v0.13.2 trial API
+
+All three deployment files passed local validation against Render's published schema. The NestJS build, 35 server tests and 11 web tests passed. The single-instance combined role was exercised with local PostgreSQL, Redis and simulated provider responses. Health, public website CORS, fixtures, latest snapshot and WebSocket update checks passed. Render provisioning, real provider access, real credentials and production traffic were not tested. The frontend version label and service worker cache version changed without a fresh frontend production build.
+
+## v0.14.0 single-site deployment
+
+The production Next.js and NestJS builds, 35 API tests and 11 web tests passed. A temporary PostgreSQL database took the migrations, and the launcher started local Redis, the API, feed jobs and Next.js on one public listener. A cold start exposed a Redis readiness race. The launcher now waits for PONG before starting the application. The repeat run passed.
+
+A 390-pixel Chromium viewport showed the score and connected WebSocket status with no page errors or failed HTTP responses in the sampled match screen. The admin sign-in page loaded. The read-only site check passed, including rejoining a match. Local requests also exercised test identity, profile updates, notifications, reminders, predictions history, community posting, AI response handling, fan denial, admin catalogue writes, fixed prices, and publishing a platform update. No test credentials or fixtures are included in the runtime.
+
+Local transport benchmark with 300 loopback clients and 20 synthetic updates received all 6,000 messages. p50 was 77.42 ms, p95 234.01 ms, p99 255.15 ms, maximum 384.36 ms. This covers socket delivery only. Feed polling, database access, Render, Internet links, cold starts, browser rendering and high concurrency are separate variables.
+
+Limitations include simulated upstream cricket, AI and identity responses. The production launcher was run directly with Node 24 and temporary services. The Docker image itself, the Node 22 image runtime, Render deployment, actual provider quotas, live OAuth, device push, AI billing and Windows installation were not verified. This does not cover every endpoint, edge case or workload. Run tests/site-check.mjs and the authenticated checks in START-HERE.md on the deployed site.
+
+## v0.14.1 deployment recovery (24 December 2026)
+
+- The currently deployed v0.13.1 website at krikbuzz-yidd.onrender.com returned 200 for the website and admin page but 404 for /api/health, /api/cricket-data/status, /api/matches and /api/auth/me. Its HTML advertised an empty API address. The old krikbuzz-1n1v.onrender.com host also returned 404.
+- The default Blueprint now points to one free combined Docker service. The previous paid split deployment remains available as render-split.yaml. Existing services should change runtime in Render Settings to retain their current URL.
+- Two dependency-free deployment-check tests passed against simulated healthy and frontend-only services. Shell and service worker syntax checks passed. Actual deployment preflight failed against the old build as expected.
+- Initial npm ci failed when Prisma’s engine download connection reset. A cached dependency installation followed by Prisma generation succeeded. The API compiled, the Next.js production build completed, all 35 API and 11 web tests passed, and frontend type checking passed.
+- The combined-routing smoke test served the built frontend, admin, OAuth callback, /health and /api/health through the actual single-port Nest/Next routing with a stub health controller. This test does not connect to the real database or provider. Live-provider, Google sign-in, database, and authenticated feature verification require the real deployment credentials. No production changes were made.

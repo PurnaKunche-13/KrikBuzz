@@ -1,11 +1,12 @@
-# Krikbuzz Live — v0.13.1
-**Already running only the krikbuzz website on Render?** Follow [RENDER-FIX.md](RENDER-FIX.md) and use render-backend.yaml to keep your website address.
+# Krikbuzz Live — v0.14.1
+
+**Existing Render website** — Follow [START-HERE.md](START-HERE.md) for one Docker service. The split-service options below are alternatives.
 
 Original cricket social networking platform based on the 42-feature master brief. This is a development source release.
 
 ## Deploy on Render
 
-Start with [the Render deployment guide](docs/RENDER.md). The root render.yaml provisions paid services for staging. Review costs, set the six deployment values and verify the live feed before launch.
+Start with [START-HERE.md](START-HERE.md). The default render.yaml creates one free Docker web service for a new deployment. Existing services should use the dashboard settings in the guide to retain their URL. The paid split architecture is opt-in via render-split.yaml and [the split deployment guide](docs/RENDER.md).
 
 
 ## Quick start (Windows)

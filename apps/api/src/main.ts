@@ -19,7 +19,7 @@ import {NotificationController,NotificationWorker} from './notifications';
 class Health{
  private reads=new PublicReads(); constructor(private db:Db,private fast:FastScoreService){}
  @Get('health')health(){return this.reads.read('health',1000,async()=>{
-  try{await Promise.all([this.db.$queryRaw`SELECT 1`,this.fast.ping()]);return {status:'ok'};}
+  try{await Promise.all([this.db.$queryRaw`SELECT 1`,this.fast.ping()]);return {status:'ok',release:'0.14.1',deployment:process.env.KB_SINGLE_SITE==='true'?'combined':'api'};}
   catch{throw new ServiceUnavailableException('Database or Redis unavailable');}
  });}
 }
@@ -34,6 +34,7 @@ async function main(){
   return;
  }
  const app=await NestFactory.create<import('@nestjs/platform-express').NestExpressApplication>(AppModule);if(process.env.RENDER)app.set('trust proxy',1);app.useBodyParser('json',{limit:'4mb'});app.enableCors({origin:(process.env.WEB_ORIGINS||'http://localhost:3000').split(',').map(s=>s.trim())});app.enableShutdownHooks();
+ if(process.env.KB_SINGLE_SITE==='true')await (await import('./site')).attachSite(app);
  const db=app.get(Db);
  if(cricketMode()==='demo')for(const reward of [{id:'demo-jersey',name:'Krikbuzz Jersey',description:'Demo catalogue item • fulfillment is manual',cost:100,stock:20},{id:'demo-cap',name:'Cricket Cap',description:'Demo catalogue item • fulfillment is manual',cost:50,stock:30}])await db.reward.upsert({where:{id:reward.id},create:reward,update:{}});
  await app.listen(Number(process.env.PORT||4000),'0.0.0.0');

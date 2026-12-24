@@ -1,0 +1,101 @@
+# Paid staging baseline. See docs/RENDER.md before applying.
+services:
+  - type: keyvalue
+    name: krikbuzz-cache
+    region: singapore
+    plan: 256mb
+    ipAllowList: []
+    maxmemoryPolicy: noeviction
+
+  - type: web
+    name: krikbuzz-api
+    runtime: node
+    region: singapore
+    plan: 1c-2g
+    buildCommand: npm ci --include=dev && npm run build -w @krikbuzz/api
+    preDeployCommand: cd apps/api && ../../node_modules/.bin/prisma migrate deploy
+    startCommand: node apps/api/dist/main.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24.24.0"
+      - key: NODE_ENV
+        value: production
+      - key: KB_ROLE
+        value: api
+      - key: CRICKET_DATA_MODE
+        value: real
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: krikbuzz-cache
+          property: connectionString
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: WEB_ORIGINS
+        sync: false
+
+  - type: worker
+    name: krikbuzz-feed
+    runtime: node
+    region: singapore
+    plan: 1c-2g
+    numInstances: 1
+    buildCommand: npm ci --include=dev && npm run build -w @krikbuzz/api
+    startCommand: node apps/api/dist/main.js
+    envVars:
+      - key: NODE_VERSION
+        value: "24.24.0"
+      - key: NODE_ENV
+        value: production
+      - key: KB_ROLE
+        value: worker
+      - key: CRICKET_DATA_MODE
+        value: real
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: krikbuzz-cache
+          property: connectionString
+      - key: DATABASE_URL
+        fromService:
+          type: web
+          name: krikbuzz-api
+          envVarKey: DATABASE_URL
+      - key: SPORTMONKS_API_TOKEN
+        sync: false
+
+  - type: web
+    name: krikbuzz-web
+    runtime: node
+    region: singapore
+    plan: 1c-2g
+    buildCommand: npm ci --include=dev && sh infra/render-web.sh
+    startCommand: cd apps/web && ../../node_modules/.bin/next start -H 0.0.0.0 -p $PORT
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "24.24.0"
+      - key: NODE_ENV
+        value: production
+      - key: API_HOST
+        fromService:
+          type: web
+          name: krikbuzz-api
+          envVarKey: RENDER_EXTERNAL_HOSTNAME
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        fromService:
+          type: web
+          name: krikbuzz-api
+          envVarKey: SUPABASE_URL
+      - key: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+        fromService:
+          type: web
+          name: krikbuzz-api
+          envVarKey: SUPABASE_PUBLISHABLE_KEY

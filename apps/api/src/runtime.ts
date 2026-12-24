@@ -5,11 +5,11 @@ export const isApi=()=>process.env.KB_ROLE==='api';
 export const isWorker=()=>process.env.KB_ROLE==='worker';
 export function checkConfig(env:NodeJS.ProcessEnv){
  if(!env.KB_ROLE&&!env.RENDER)return;
- if(!['api','worker'].includes(env.KB_ROLE||''))throw Error('Set KB_ROLE to api or worker');
- const required=['DATABASE_URL','REDIS_URL',...(env.KB_ROLE==='api'?['SUPABASE_URL','SUPABASE_PUBLISHABLE_KEY','WEB_ORIGINS']:['SPORTMONKS_API_TOKEN'])];
+ if(!['api','worker','combined'].includes(env.KB_ROLE||''))throw Error('Set KB_ROLE to api, worker or combined');
+ const required=['DATABASE_URL','REDIS_URL',...(env.KB_ROLE==='worker'?[]:['SUPABASE_URL','SUPABASE_PUBLISHABLE_KEY','WEB_ORIGINS']),...(env.KB_ROLE==='api'?[]:['SPORTMONKS_API_TOKEN'])];
  for(const k of required)if(!env[k]?.trim())throw Error('Missing '+k);
  if(env.CRICKET_DATA_MODE!=='real')throw Error('Split deployment requires real data mode');
- if(env.KB_ROLE==='api'){
+ if(env.KB_ROLE!=='worker'){
   for(const origin of env.WEB_ORIGINS!.split(',').map(s=>s.trim())){
    if(!origin.startsWith('https://')||new URL(origin).origin!==origin)throw Error('WEB_ORIGINS needs exact HTTPS origins without trailing slash');
   }

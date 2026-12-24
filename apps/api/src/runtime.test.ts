@@ -38,3 +38,8 @@ test('rejoining an existing fixture leaves stale rooms and fetches latest after 
  assert.deepEqual(await gw.watch(sock as any,{matchId:'sm-1'}),{ok:true,snapshot:{fresh:true}});
  assert.deepEqual([...rooms],['chat:1','match:sm-1']);
 });
+test('combined trial runs both the web API and cricket feed with complete settings',()=>{
+ const env={RENDER:'true',KB_ROLE:'combined',CRICKET_DATA_MODE:'real',DATABASE_URL:'postgresql://test/db',REDIS_URL:'redis://test',SUPABASE_URL:'https://test.invalid',SUPABASE_PUBLISHABLE_KEY:'sb_publishable_test',WEB_ORIGINS:'https://krikbuzz-1n1v.onrender.com',ADMIN_EMAILS:'admin@test.invalid',SPORTMONKS_API_TOKEN:'test'};
+ checkConfig(env);
+ for(const key of ['WEB_ORIGINS','ADMIN_EMAILS','SPORTMONKS_API_TOKEN','REDIS_URL','DATABASE_URL','SUPABASE_URL','SUPABASE_PUBLISHABLE_KEY'])assert.throws(()=>checkConfig({...env,[key]:''}));
+});

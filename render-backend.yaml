@@ -39,7 +39,7 @@ services:
       - key: ADMIN_EMAILS
         sync: false
       - key: WEB_ORIGINS
-        value: "https://krikbuzz-q0wr.onrender.com"
+        value: "https://krikbuzz-yidd.onrender.com"
 
   - type: worker
     name: krikbuzz-feed

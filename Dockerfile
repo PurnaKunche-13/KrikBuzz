@@ -6,7 +6,7 @@ COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY packages/contracts/package.json packages/contracts/package.json
 COPY apps/api/prisma apps/api/prisma
-RUN npm ci --no-audit --no-fund
+RUN npm ci --include=dev --no-audit --no-fund
 COPY apps apps
 COPY packages packages
 FROM dependencies AS api
@@ -26,3 +26,14 @@ WORKDIR /app/apps/web
 ENV NODE_ENV=production
 EXPOSE 3000
 CMD ["npm","start"]
+
+# Default Render Docker target. Compose continues to select the named api and web stages above.
+FROM dependencies AS single
+RUN apt-get update && apt-get install -y --no-install-recommends redis-server redis-tools tini && rm -rf /var/lib/apt/lists/*
+COPY infra/single-site.sh /app/infra/single-site.sh
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN npm run build
+ENV NODE_ENV=production
+EXPOSE 10000
+ENTRYPOINT ["/usr/bin/tini","--"]
+CMD ["sh","infra/single-site.sh"]

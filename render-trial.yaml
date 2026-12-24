@@ -1,0 +1,43 @@
+# Single-instance trial only. Keep the existing website. See START-HERE.md.
+services:
+  - type: keyvalue
+    name: krikbuzz-cache
+    region: singapore
+    plan: free
+    ipAllowList: []
+    maxmemoryPolicy: noeviction
+
+  - type: web
+    name: krikbuzz-api
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build -w @krikbuzz/api
+    startCommand: cd apps/api && ../../node_modules/.bin/prisma migrate deploy && exec node dist/main.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24.24.0"
+      - key: NODE_ENV
+        value: production
+      - key: KB_ROLE
+        value: combined
+      - key: CRICKET_DATA_MODE
+        value: real
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: krikbuzz-cache
+          property: connectionString
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: WEB_ORIGINS
+        value: "https://krikbuzz-yidd.onrender.com"
+      - key: SPORTMONKS_API_TOKEN
+        sync: false

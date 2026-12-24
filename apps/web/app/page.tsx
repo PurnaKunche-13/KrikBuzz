@@ -45,8 +45,9 @@ export default function Home(){
  const fail=(e:unknown)=>{setNotice('');setError(err(e));};
  useEffect(()=>{setNow(Date.now());const timer=setInterval(()=>setNow(Date.now()),liveMode?1000:100);if('serviceWorker'in navigator && process.env.NODE_ENV==='production')navigator.serviceWorker.register('/sw.js').catch(()=>{});return()=>clearInterval(timer);},[liveMode]);
  const [feedError,setFeedError]=useState(''),[fixtureError,setFixtureError]=useState(''),[attempt,retry]=useState(0);
+ const [detailIssue,setDetailIssue]=useState('');
  const [socketError,setSocketError]=useState(false);
- const warning=feedError||fixtureError||provider?.message||provider?.persistenceError||provider?.backgroundError||
+ const warning=feedError||fixtureError||detailIssue||provider?.message||provider?.persistenceError||provider?.backgroundError||
   (provider?.health==='unconfigured'?'Cricket provider access is missing. Check the feed worker.':
   socketError?'Live connection interrupted. Scores will refresh over HTTP while reconnecting.':'');
  useEffect(()=>{let active=true;
@@ -71,21 +72,21 @@ export default function Home(){
     return sorted.length;
    }).catch(e=>{if(active)setFixtureError('Schedule unavailable. '+err(e));});
    const [,count]=await Promise.all([health,fixtures]);
-   if(active)timer=setTimeout(refresh,slow&&count?45000+Math.random()*15000:8000+Math.random()*4000);
+   if(active)timer=setTimeout(refresh,slow&&count&&socketRef.current?.connected?45000+Math.random()*15000:8000+Math.random()*4000);
   };
   function refresh(){if(document.hidden)timer=setTimeout(refresh,10000);else void load();}
   void load();return()=>{active=false;clearTimeout(timer);};
  },[attempt]);
  useEffect(()=>{
   if(!API)return;
-  let active=true,loading=false,initialized=false;cursor.current=0;setPushMs(null);snapshot.current=null;history.current=[];setMatch(null);setEvents([]);setConnected(false);setOffline(false);lastError.current='';let offset:number|null=null,best=Infinity;
+  setDetailIssue('');let active=true,loading=false,initialized=false;cursor.current=0;setPushMs(null);snapshot.current=null;history.current=[];setMatch(null);setEvents([]);setConnected(false);setOffline(false);lastError.current='';let offset:number|null=null,best=Infinity;
   try{const c=JSON.parse(localStorage.getItem(cacheKey(id))||'null');if(c?.match){snapshot.current=c.match;history.current=c.events||[];cursor.current=c.events?.at(-1)?.sequence??c.match.score.sequence;setMatch(c.match);setEvents(history.current);setOffline(true);initialized=true;}}catch{}
   let saveTimer:ReturnType<typeof setTimeout>|undefined;
   const save=()=>{if(!active||!snapshot.current)return;setMatch({...snapshot.current});setEvents([...history.current]);if(!saveTimer)saveTimer=setTimeout(()=>{saveTimer=undefined;if(active)try{localStorage.setItem(cacheKey(id),JSON.stringify({match:snapshot.current,events:history.current}));}catch{}},250);};
   let repair:ReturnType<typeof setTimeout>|undefined;
   function scheduleRepair(){
    if(repair||document.hidden)return;
-   repair=setTimeout(()=>{repair=undefined;if(!active||document.hidden)return;if(loading)scheduleRepair();else void sync();},450+Math.random()*3200);
+   repair=setTimeout(()=>{repair=undefined;if(!active||document.hidden)return;if(loading)scheduleRepair();else void sync();},200+Math.random()*1100);
   }
   function apply(event:BallEvent){if(!active||event.matchId!==id||event.sequence<=cursor.current)return;if(event.sequence!==cursor.current+1||!snapshot.current){scheduleRepair();return;}cursor.current=event.sequence;history.current=[...history.current,event].slice(-100);if(snapshot.current.source==='sportmonks'){if(!loading){save();scheduleRepair();}}else {snapshot.current={...snapshot.current,score:event.score,nextBallAt:event.score.nextBallAt||snapshot.current.nextBallAt};save();}}
   function applyFast(p:FastScoreSnapshot,live:boolean){
@@ -101,13 +102,18 @@ export default function Home(){
     const latest=tail.at(-1);if(m.source!=='sportmonks'&&latest&&latest.sequence>m.score.sequence)snapshot.current={...m,score:latest.score};
     cursor.current=latest?.sequence??m.score.sequence;history.current=tail;initialized=true;save();}
    else {snapshot.current=m.source==='sportmonks'?mergePersisted(snapshot.current,m):{...snapshot.current!,paused:m.paused,startsAt:m.startsAt,completedAt:m.completedAt,nextBallAt:m.nextBallAt};
-    let more=m.score.sequence>cursor.current;while(more&&active){const batch=await request<BallEvent[]>('/matches/'+id+'/events?after='+cursor.current);if(!active)return;for(const ev of batch)apply(ev);more=batch.length===200;}save();}
-   if(active){setOffline(false);lastError.current='';}
-  }catch(e){if(active){if(!socket.connected)setOffline(true);lastError.current=err(e);}}finally{loading=false;}}
-  const socket=io(API,{transports:['websocket'],reconnection:true,reconnectionDelay:1000,reconnectionDelayMax:15000,randomizationFactor:0.75});socketRef.current=socket;
+    let more=m.score.sequence>cursor.current;while(more&&active){const batch=await request<BallEvent[]>('/matches/'+id+'/events?after='+cursor.current);if(!active)return;for(const ev of batch)apply(ev);if(batch.length&&batch.at(-1)!.sequence>cursor.current)throw Error('Missing delivery. Retrying replay.');more=batch.length===200;}save();}
+   if(active){setDetailIssue('');setOffline(false);lastError.current='';}
+  }catch(e){if(active){if(!socket.connected)setOffline(true);lastError.current=err(e);setDetailIssue('Scorecard refresh failed. '+err(e));}}finally{loading=false;}}
+  const socket=io(API==='/api'?window.location.origin:API,{transports:['websocket'],reconnection:true,reconnectionDelay:1000,reconnectionDelayMax:15000,randomizationFactor:0.75});socketRef.current=socket;
   function calibrate(){if(!socket.connected)return;const start=Date.now();socket.timeout(3000).emit('clock',(err:unknown,time:number)=>{const end=Date.now();if(!err&&active&&end-start<best){best=end-start;offset=time-(start+end)/2;}});}
-  const watch=()=>{if(!active)return;setConnected(true);if(listRef.current)socket.emit('score-list');calibrate();if(!id)return;socket.emit('watch',{matchId:id},(ack:{snapshot?:FastScoreSnapshot})=>{if(ack?.snapshot)applyFast(ack.snapshot,false);void sync();});};
-  socket.on('connect_error',()=>{if(active)setSocketError(true);});socket.on('connect',()=>{if(active)setSocketError(false);watch();});socket.on('disconnect',()=>{if(active)setConnected(false);});socket.on('ball',apply);
+  let watchTimer:ReturnType<typeof setTimeout>|undefined;
+  const watch=()=>{if(!active)return;setConnected(true);setSocketError(false);if(listRef.current)socket.emit('score-list');calibrate();if(!id)return;socket.timeout(5000).emit('watch',{matchId:id},(error:unknown,ack?:{ok?:boolean;snapshot?:FastScoreSnapshot})=>{
+   if(!active)return;
+   if(error||!ack?.ok){setSocketError(true);if(!watchTimer)watchTimer=setTimeout(()=>{watchTimer=undefined;if(active&&socket.connected)watch();},2000+Math.random()*3000);return;}
+   setSocketError(false);if(ack.snapshot)applyFast(ack.snapshot,false);void sync();
+  });};
+  socket.on('connect_error',()=>{if(active)setSocketError(true);});socket.on('connect',()=>{if(active)setSocketError(false);watch();});socket.on('disconnect',()=>{if(active){setConnected(false);setSocketError(true);}});socket.on('ball',apply);
   socket.on('score-update',(p:FastScoreSnapshot)=>{
    if(!active)return;
    applyFast(p,true);
@@ -118,7 +124,7 @@ export default function Home(){
   const resume=()=>{if(document.visibilityState==='visible'){if(socket.connected)watch();else socket.connect();void sync();}};
   document.addEventListener('visibilitychange',resume);
   void sync();let last=Date.now();const interval=35000+Math.random()*20000;const t=setInterval(()=>{if(!document.hidden&&Date.now()-last>=(socket.connected?interval:3500+Math.random()*2000)){last=Date.now();void sync();}},500);
-  return()=>{active=false;socketRef.current=null;clearTimeout(repair);clearInterval(t);clearInterval(clockTimer);clearTimeout(saveTimer);document.removeEventListener('visibilitychange',resume);socket.disconnect();};
+  return()=>{active=false;socketRef.current=null;clearTimeout(watchTimer);clearTimeout(repair);clearInterval(t);clearInterval(clockTimer);clearTimeout(saveTimer);document.removeEventListener('visibilitychange',resume);socket.disconnect();};
  },[id]);
  const latestToken=useRef(token);latestToken.current=token;
  const refreshing=useRef<{token:string;promise:Promise<void>}|null>(null);
@@ -153,7 +159,7 @@ export default function Home(){
  const canPredict=!liveMode&&match?.source==='demo'&&!!user&&!!score&&!!match&&!offline&&!match.paused&&!match.completedAt&&(!match.startsAt||Date.parse(match.startsAt)<=now)&&secs>0&&!currentPrediction&&!busy;
  function predict(outcome:Outcome){if(!score)return;void action(async()=>{const p=await request<Prediction>('/predictions',token,'POST',{matchId:id,sequence:score.sequence+1,outcome});setPred(old=>[p,...old]);notify('Prediction locked for event #'+p.sequence);});}
  const predictionCard=liveMode?<section className="panel inner"><h2>Match predictions</h2><p className="muted">Real-match prediction entries are currently closed. The live feed does not provide a verified pre-delivery cutoff. Existing history and points remain available.</p></section>:<section className="panel prediction"><div className="section-head"><div><p className="eyebrow">NEXT DELIVERY</p><h2>Call the ball</h2></div><span className="points">+10 / −3 pts</span></div><p className="muted">{currentPrediction?'Locked: '+fmt(currentPrediction.outcome):!user?'Sign in to make your prediction.':match?.paused?'Simulator paused.':offline?'Reconnect to predict.':'Choose the outcome before the next delivery.'}</p><div className="outcome-grid">{outcomes.map(o=><button key={o.key} className={currentPrediction?.outcome===o.key?'selected':''} disabled={!canPredict} onClick={()=>predict(o.key)} title={fmt(o.key)}>{o.label}</button>)}</div><div className="progress"><div style={{width:(Math.min(3,secs)/3*100)+'%'}}/></div><small className="muted">{score?'Event #'+(score.sequence+1):'Connecting…'} · {match?.paused?'Paused':secs.toFixed(1)+'s'}</small>{!user&&<button className="primary wide" onClick={()=>go('Profile')}>Sign in to play</button>}</section>;
- return <div className="shell"><aside className="sidebar"><div className="brand"><span className="logo">K<span>•</span></span><div><strong>KRIKBUZZ<span className="accent"> LIVE</span></strong><small>THE CRICKET CLUB</small></div></div><div className="navlabel">MATCH DAY</div>{nav.map((p,i)=><button key={p} className={'nav '+(page===p?'active':'')} onClick={()=>go(p)}><span className="navicon">{['◉','▦','⌁','▥','◇','◎','✦','✧','◌','○','⚙'][i]}</span>{p}</button>)}{user?.role==='ADMIN'&&<a className="nav" href="/admin">⚙ Admin dashboard</a>}<div className="sidebar-foot"><div className="statusdot"/><span>Development release<br/><small>v0.13.1 · {liveMode?'Real cricket':'Simulator'}</small></span></div></aside>
+ return <div className="shell"><aside className="sidebar"><div className="brand"><span className="logo">K<span>•</span></span><div><strong>KRIKBUZZ<span className="accent"> LIVE</span></strong><small>THE CRICKET CLUB</small></div></div><div className="navlabel">MATCH DAY</div>{nav.map((p,i)=><button key={p} className={'nav '+(page===p?'active':'')} onClick={()=>go(p)}><span className="navicon">{['◉','▦','⌁','▥','◇','◎','✦','✧','◌','○','⚙'][i]}</span>{p}</button>)}{user?.role==='ADMIN'&&<a className="nav" href="/admin">⚙ Admin dashboard</a>}<div className="sidebar-foot"><div className="statusdot"/><span>Development release<br/><small>v0.14.1 · {liveMode?'Real cricket':'Simulator'}</small></span></div></aside>
  <main><header className="top"><div><span className="mobile-brand">KRIKBUZZ LIVE</span><p className="eyebrow">CRICKET NEVER STOPS</p><h1>{page}</h1></div><div className="header-actions"><span className={'livebadge '+(connected&&!offline&&(!liveMode||provider?.health==='connected')?'':'dim')}><i/>{feedError||fixtureError?'API unavailable':offline?'Offline cache':socketError?'Reconnecting':liveMode?(provider?.health==='connected'?(connected?'Feed connected':'Connecting socket'):provider?.health==='unconfigured'?'API key needed':provider?.health==='degraded'?'Feed unavailable':'Connecting feed'):connected?'Demo connected':'Reconnecting'}</span>{user?<button className="account" onClick={()=>go('Profile')}><b>{user.points} pts</b><span className="avatar">{user.name[0].toUpperCase()}</span></button>:<button className="primary" onClick={()=>go('Profile')}>{token?'Checking account…':'Sign in'}</button>}</div></header>
  {warning&&<section role="alert" className="error"><span>{warning}</span><button type="button" onClick={()=>{if(!API)window.location.reload();else{retry(v=>v+1);socketRef.current?.connect();}}}>Retry</button></section>}
  {platformUpdate?.active&&<section className="platform-update"><h3>{platformUpdate.title}</h3><p>{platformUpdate.message}</p></section>}
