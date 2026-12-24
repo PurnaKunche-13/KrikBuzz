@@ -24,7 +24,7 @@ export async function request<T=any>(path:string,token='',method='GET',body?:unk
  if(!base)throw new Error(configError);
  let response:Response;
  try{
-  response=await fetch(base+path,{method,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(path==='/cricket-data/status'||path==='/matches?compact=1'?12000:25000),
+  response=await fetch(base+path,{method,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(path==='/auth/me'?12000:path==='/cricket-data/status'||path==='/matches?compact=1'?12000:25000),
    headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body!==undefined?{'Content-Type':'application/json'}:{})},
    ...(body!==undefined?{body:JSON.stringify(body)}:{})});
  }catch{
