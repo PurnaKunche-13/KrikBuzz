@@ -32,3 +32,9 @@ export async function request<T=any>(path:string,token='',method='GET',body?:unk
  }
  return readResponse<T>(response,path);
 }
+
+export async function uploadRewardImage(file:File,token:string){
+ const form=new FormData();form.append('image',file);
+ const response=await fetch((single?'/api':'/kb-api')+'/admin/reward-image',{method:'POST',headers:{Authorization:'Bearer '+token},body:form,signal:AbortSignal.timeout(45000),redirect:'error'});
+ return readResponse<{imageUrl:string;bytes:number}>(response,'/admin/reward-image');
+}

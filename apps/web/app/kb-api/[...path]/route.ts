@@ -11,10 +11,15 @@ async function forward(req:Request){
  try{
   const base=new URL(process.env.INTERNAL_API_URL||serverOrigin());
   if(!['http:','https:'].includes(base.protocol))throw Error();
+  const upload=path==='/admin/reward-image'&&req.method==='POST';
+  const contentType=req.headers.get('content-type')||'';
+  if(upload&&(!contentType.startsWith('multipart/form-data;')||Number(req.headers.get('content-length')||0)>11*1024*1024))return failure('Invalid or oversized upload',413);
+  const body=req.method==='GET'?undefined:upload?await req.arrayBuffer():await req.text();
+  if(upload&&body instanceof ArrayBuffer&&body.byteLength>11*1024*1024)return failure('Image too large',413);
   const upstream=await fetch(base.origin+path+search,{
-   method:req.method,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000),
-   headers:{authorization,'Content-Type':'application/json'},
-   body:req.method==='GET'?undefined:await req.text()
+   method:req.method,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(upload?40000:20000),
+   headers:{authorization,'Content-Type':upload?contentType:'application/json'},
+   body
   });
   if(upstream.status===204)return new Response(null,{status:204});
   if(!upstream.headers.get('content-type')?.includes('application/json'))return failure('Dashboard API returned an unexpected response. Check the API service URL.',502);

@@ -19,7 +19,7 @@ import {NotificationController,NotificationWorker} from './notifications';
 class Health{
  private reads=new PublicReads(); constructor(private db:Db,private fast:FastScoreService){}
  @Get('health')health(){return this.reads.read('health',1000,async()=>{
-  try{await Promise.all([this.db.$queryRaw`SELECT 1`,this.fast.ping()]);return {status:'ok',release:'0.15.0',deployment:process.env.KB_SINGLE_SITE==='true'?'combined':'api'};}
+  try{await Promise.all([this.db.$queryRaw`SELECT 1`,this.fast.ping()]);return {status:'ok',release:'0.15.1',deployment:process.env.KB_SINGLE_SITE==='true'?'combined':'api'};}
   catch{throw new ServiceUnavailableException('Database or Redis unavailable');}
  });}
 }
