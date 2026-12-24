@@ -24,6 +24,14 @@ Next-ball and next-over points predictions for real matches are closed in both A
 
 AI, browser voice and notifications retain independent requirements. AI responses and optional commentary are derived from available provider fields, not a separate official commentary feed. Player comparison is limited to supplied innings stats; missing lineup/stats are displayed as unavailable. Short videos and fan content remain community-submitted, rewards administrator configured. Native push, full-scale testing and commercial data licensing remain outstanding.
 
+## Provider resilience in v0.14.2
+
+The live route first tries the standard relationships and then the documented core team and runs relationships when the provider rejects parameters. If both return HTTP 400/422 (or the dedicated route is unavailable with 404), the worker queries the authenticated fixture-list endpoint across a bounded recent date window, uses official innings totals and status, and probes livescores again after five minutes. Fixture fallback polls at least 15 seconds apart, limits pagination to four pages, and charges every request against the configured hourly budget. A partial or failed scan cannot report a healthy live sync.
+
+When live details are rejected, the worker retries the smaller scorecard request, then fetches one active fixture per refresh from the fixture detail endpoint when necessary. It never applies a mismatched detailed score to a newer headline. Missing relationships stay unavailable. In-progress fixtures remain real provider data; there is no synthetic fallback.
+
+Status exposes liveSource, liveFallbackReason, liveCount, lastScheduleSuccess and liveRetryAt. A fresh fallback is a real Sportmonks sync; it can have zero live matches. Explicit provider states such as NS, Postp. and Finished override the coverage flag. An old LIVE / NS row is corrected in API reads until the next schedule sync saves the correct status. Persistent request failures back off rather than consuming the quota; authentication and rate limits are handled separately. Provider messages show only a safe error category, HTTP status and endpoint, never the token or raw response.
+
 The Sportmonks token is server-only. Never put it in NEXT_PUBLIC_* variables, mobile source, screenshots or Git commits.
 
 ## Documentation

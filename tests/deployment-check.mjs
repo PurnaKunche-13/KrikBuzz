@@ -14,18 +14,23 @@ async function read(path){
 }
 const [home,admin,health,feed,matches,guard]=await Promise.all(['/','/admin','/api/health','/api/cricket-data/status','/api/matches?compact=1','/api/auth/me'].map(read));
 check(home.status===200,'Website responds (HTTP '+home.status+')');
-check(home.raw.includes('data-release="0.14.1"'),'Expected frontend release 0.14.1');
+check(home.raw.includes('data-release="0.14.2"'),'Expected frontend release 0.14.2');
 check(home.raw.includes('data-api="/api"'),'Website uses same-origin API /api');
 check(admin.status===200&&admin.raw.includes('data-api="/api"'),'Admin page uses same-origin API');
-check(health.status===200&&health.json?.status==='ok'&&health.json?.release==='0.14.1'&&health.json?.deployment==='combined','Combined API, PostgreSQL and Redis healthy (HTTP '+health.status+')');
+check(health.status===200&&health.json?.status==='ok'&&health.json?.release==='0.14.2'&&health.json?.deployment==='combined','Combined API, PostgreSQL and Redis healthy (HTTP '+health.status+')');
 check(feed.status===200&&feed.json?.mode==='real','Real cricket feed endpoint (HTTP '+feed.status+')');
 if(feed.json?.mode==='real'){
   check(feed.json.configured===true&&feed.json.health==='connected','Provider connected: '+String(feed.json.health)+(feed.json.message?' — '+feed.json.message:''));
   check(Number.isFinite(Date.parse(feed.json.lastSuccess))&&Date.now()-Date.parse(feed.json.lastSuccess)<60000,'Fresh provider sync');
   check(!feed.json.persistenceError,'No feed persistence error');
+  if(feed.json.liveSource==='fixtures-fallback')console.log('INFO Live feed uses verified fixtures fallback; dedicated livescores is being reprobed.');
 }
 check(matches.status===200&&Array.isArray(matches.json),'Match list API (HTTP '+matches.status+')');
-if(Array.isArray(matches.json))console.log('INFO '+matches.json.length+' fixtures available; an empty live list can be normal between matches.');
+if(Array.isArray(matches.json)){
+ const wrong=matches.json.filter(m=>m?.score?.status==='LIVE'&&/^(?:NS|not started|scheduled|Postp\.?|Delayed)$/i.test(m.providerState||m.score.providerStatus||''));
+ check(wrong.length===0,'Not-started matches are not classified as live ('+wrong.length+' mismatches)');
+ console.log('INFO '+matches.json.length+' fixtures available; an empty live list can be normal between matches.');
+}
 check(guard.status===401,'Unauthenticated account requests rejected (HTTP '+guard.status+')');
 if(!home.raw.includes('data-api="/api"')||health.status===404)console.log('ACTION Check the deployed commit and runtime. In Render use the root Dockerfile with no command override; a Next-only service cannot run the feed.');
 if(failures){console.error(failures+' deployment checks failed.');process.exitCode=1;}

@@ -24,10 +24,10 @@ assert.ok(m,'Waiting for initial fixture import. Check feed status and retry.');
 for(const path of ['/matches/'+m.id,'/matches/'+m.id+'/events?tail=1','/leaderboard','/rewards','/platform/update','/community/quiz','/community/items?kind=post','/ai-commentary/'+m.id])await read('/api'+path);
 for(const path of ['/admin/overview','/community/profile','/notifications','/predictions','/auth/me'])await read('/api'+path,401);
 for(let i=0;i<2;i++){
- const socket=io(origin,{transports:['websocket'],extraHeaders:{Origin:origin},reconnection:false,forceNew:true});
+ const socket=io(origin,{transports:['websocket','polling'],tryAllTransports:true,timeout:5000,extraHeaders:{Origin:origin},reconnection:false,forceNew:true});
  try{
-  const ack=await socket.timeout(9000).emitWithAck('watch',{matchId:m.id});
-  assert.equal(ack.ok,true,'Socket subscription failed');
+  const ack=await socket.timeout(20000).emitWithAck('watch',{matchId:m.id});
+  assert.equal(ack.ok,true,'Socket subscription failed');console.log('Socket transport:',socket.io.engine.transport.name);
   if(ack.snapshot)assert.equal(ack.snapshot.matchId,m.id);
  }finally{socket.close();}
 }

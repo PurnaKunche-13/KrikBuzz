@@ -1,14 +1,19 @@
-# Recover the existing Render website
+# Update the existing Render website to v0.14.2
 
-The active site at https://krikbuzz-yidd.onrender.com was still serving v0.13.1 with an empty API origin. Its /api/health and /api/cricket-data/status routes returned HTTP 404. The previous https://krikbuzz-1n1v.onrender.com address also returned HTTP 404.
+The v0.14.1 deployment at https://krikbuzz-yidd.onrender.com is now serving the combined website and API. On 24 December 2026, /api/health returned OK, the match list held 52 real fixtures, and protected APIs returned 401 for unauthenticated requests. The dedicated Sportmonks livescores endpoint returned HTTP 400, with five stored fixtures incorrectly marked LIVE despite provider status NS.
 
-Keep the active service and its URL. In Render, open its Settings → Build → Source → Edit, select the same repository and branch, and change Runtime to Docker. Set the Dockerfile path to ./Dockerfile, leave Root Directory empty, and clear any Docker Command override. Use the free instance if that is your existing plan. Render builds the container remotely. You do not need Docker Desktop running on your computer.
+This update adds a smaller livescores request, a bounded fixture-list fallback, a fixture-specific detail fallback, status correction, provider-error diagnostics and retry backoff. It uses your existing Sportmonks token and real provider data only.
 
-Before switching runtime, push the updated source to the connected branch, set the environment variables below and back up the existing database. Changing the runtime may start a deploy immediately. Set the health check to /api/health. Do not create an additional paid service. If starting a new service instead, the default render.yaml and render-single.yaml are equivalent single-service Blueprints; render-split.yaml is a separate paid alternative. Review any Blueprint changes before syncing an existing Blueprint.
+1. Extract the ZIP and copy its contents to the root of the existing Git repository. Preserve the repository's .git directory, database settings and private .env. Commit and push the updated files to the branch connected to Render.
+2. In the existing Render service, deploy the latest commit. Keep Docker runtime, root Dockerfile, empty Docker Command and /api/health health check. No new service, change of URL, database reset or local Docker session is required.
+3. Confirm the logs contain "Krikbuzz v0.14.2 combined startup". Open https://krikbuzz-yidd.onrender.com/api/health and verify release 0.14.2. Open https://krikbuzz-yidd.onrender.com/api/cricket-data/status and verify health=connected, a fresh lastSuccess, and liveSource=livescores or fixtures-fallback. A zero liveCount can be normal when no match is in progress.
+4. Run `node tests/deployment-check.mjs https://krikbuzz-yidd.onrender.com` using Node 22+. The check requires no package installation. For socket and extended checks, run `npm ci --include=dev` then `node tests/site-check.mjs https://krikbuzz-yidd.onrender.com`.
 
-After deployment, the logs should include "Krikbuzz v0.14.1 combined startup". Run `node tests/deployment-check.mjs https://krikbuzz-yidd.onrender.com` from the repository root (Node 22+; no npm install required). Only a passing remote test confirms recovery.
+An HTTP 401 indicates a token problem and 403 indicates endpoint/plan access; invalidate neither your token nor database until you have checked the diagnosis. If the fixtures fallback also reports an error, inspect the endpoint and safe diagnostic category in Render logs. Never share or commit SPORTMONKS_API_TOKEN. Google login redirect must be configured in Supabase Auth URL Configuration with Site URL https://krikbuzz-yidd.onrender.com and redirect https://krikbuzz-yidd.onrender.com/auth/callback.
 
-# One Docker service for Krikbuzz Live v0.14.1
+The rest of this guide is for first deployment or recovery of the combined service. Existing v0.14.1 users can keep their current infrastructure.
+
+# One Docker service for Krikbuzz Live v0.14.2
 
 This release can serve the Next.js website, Nest API, Socket.IO and feed jobs together on the current website domain. PostgreSQL and Google login still use Supabase. A private Redis process starts inside the container by default. Use this option for one running instance. The split-service Blueprints are separate alternatives. Do not launch them alongside this option.
 
@@ -30,7 +35,7 @@ This release can serve the Next.js website, Nest API, Socket.IO and feed jobs to
 Do not set PUBLIC_API_URL, API_HOST, INTERNAL_API_URL or NEXT_PUBLIC_API_URL for this single-site setup. Remove any localhost or Docker-only REDIS_URL. If using an external Redis, supply that server's private URL instead. The launcher uses Render's external URL automatically. List any extra HTTPS domains in ADDITIONAL_WEB_ORIGINS. Keep just one instance and allow Render to set PORT. Do not expose Redis.
 
 4. Copy all files inside krikbuzz-live into the repository root and deploy. Keep existing Git history. Set the health check to /api/health when the new routes are available. /health is also supported. The expected logs mention migrations, Nest application startup and API routes. In the browser, open /api/cricket-data/status and /api/matches?compact=1. An HTML 404 means the wrong image or start command is serving traffic.
-5. Supabase Auth Site URL should be https://krikbuzz-yidd.onrender.com. Allow https://krikbuzz-yidd.onrender.com/auth/callback as a redirect. Keep the Google Cloud callback set to the one supplied by Supabase. If you change domains update the redirect list. Open the new deployment in a private tab and check the v0.14.1 label.
+5. Supabase Auth Site URL should be https://krikbuzz-yidd.onrender.com. Allow https://krikbuzz-yidd.onrender.com/auth/callback as a redirect. Keep the Google Cloud callback set to the one supplied by Supabase. If you change domains update the redirect list. Open the new deployment in a private tab and check the v0.14.2 label.
 
 ## Match local integrations
 

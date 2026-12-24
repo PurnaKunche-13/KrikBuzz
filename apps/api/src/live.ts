@@ -6,6 +6,7 @@ import Redis from 'ioredis';
 import { Db,lockMatch,lockUser } from './db';
 import { FastScoreService,scoreChannel } from './fast-score';
 import { SportmonksService } from './sportmonks';
+import {correctStoredStatus} from './provider-status';
 import { cricketMode,matchSource } from './data-mode';
 import { AuthService } from './auth';
 import { Prisma } from '@prisma/client';
@@ -91,7 +92,7 @@ export class MatchController{
  constructor(private db:Db,private provider:SportmonksService){}
  private listing?:{expires:number;rows:Promise<unknown>};
  @Get()list(@Query('compact')compact?:string){
-  const fetchRows=()=>this.db.match.findMany({where:{source:matchSource()},orderBy:[{completedAt:'desc'},{startsAt:'asc'}]});
+  const fetchRows=()=>this.db.match.findMany({where:{source:matchSource()},orderBy:[{completedAt:'desc'},{startsAt:'asc'}]}).then(rows=>rows.map(correctStoredStatus));
   if(compact!=='1')return fetchRows();
   if(this.listing&&this.listing.expires>Date.now())return this.listing.rows;
   const rows=fetchRows().then(ms=>ms.map(m=>{
@@ -100,9 +101,9 @@ export class MatchController{
   }));
   this.listing={expires:Date.now()+1000,rows};return rows;
  }
- @Get('schedule')async schedule(){const matches=await this.db.match.findMany({where:{source:matchSource()},orderBy:{startsAt:'asc'}});const completed=cricketMode()==='demo'?await this.db.ballEvent.findMany({where:{match:{source:'demo'},score:{path:['status'],equals:'COMPLETE'}},orderBy:{createdAt:'desc'},take:100}):[];return {matches,completed};}
+ @Get('schedule')async schedule(){const matches=await this.db.match.findMany({where:{source:matchSource()},orderBy:{startsAt:'asc'}});const completed=cricketMode()==='demo'?await this.db.ballEvent.findMany({where:{match:{source:'demo'},score:{path:['status'],equals:'COMPLETE'}},orderBy:{createdAt:'desc'},take:100}):[];return {matches:matches.map(correctStoredStatus),completed};}
  private reads=new PublicReads();
- @Get(':id')async one(@Param('id') id:string){return this.reads.read('card:'+id,400,async()=>{const m=await this.db.match.findFirst({where:{id,source:matchSource()}});if(!m)throw new NotFoundException('Match not found');this.provider.requestDetail(id);return m;});}
+ @Get(':id')async one(@Param('id') id:string){return this.reads.read('card:'+id,400,async()=>{const m=await this.db.match.findFirst({where:{id,source:matchSource()}});if(!m)throw new NotFoundException('Match not found');this.provider.requestDetail(id);return correctStoredStatus(m);});}
  @Get(':id/events')async events(@Param('id') id:string,@Query('after') after='0',@Query('tail') tail?:string){
   const n=Number(after);if(!Number.isSafeInteger(n)||n<0)throw new BadRequestException('Invalid cursor');
   return this.reads.read(JSON.stringify([id,n,tail==='1']),300,async()=>{

@@ -62,3 +62,13 @@ Limitations include simulated upstream cricket, AI and identity responses. The p
 - Two dependency-free deployment-check tests passed against simulated healthy and frontend-only services. Shell and service worker syntax checks passed. Actual deployment preflight failed against the old build as expected.
 - Initial npm ci failed when Prisma’s engine download connection reset. A cached dependency installation followed by Prisma generation succeeded. The API compiled, the Next.js production build completed, all 35 API and 11 web tests passed, and frontend type checking passed.
 - The combined-routing smoke test served the built frontend, admin, OAuth callback, /health and /api/health through the actual single-port Nest/Next routing with a stub health controller. This test does not connect to the real database or provider. Live-provider, Google sign-in, database, and authenticated feature verification require the real deployment credentials. No production changes were made.
+
+## v0.14.2 provider recovery (24 December 2026)
+
+Read-only production audit of v0.14.1 at krikbuzz-yidd.onrender.com:
+- Combined health API, website, admin page, Google OAuth callback page, public matches, selected match and delivery history, leaderboard, reward catalog, platform update, quiz, community posts and commentary responded successfully.
+- Authentication-protected account, predictions, admin and notification routes rejected anonymous requests with 401.
+- 52 stored fixtures were returned; five showed LIVE even though their official provider state was NS (not started). The live provider reported HTTP 400. Fixture ingestion had succeeded, and the last successful live sync was stale.
+- Engine.IO HTTP polling handshake and a Socket.IO watch acknowledgement succeeded on the live site. A direct WebSocket connection from this test environment timed out, so WebSocket-first clients now try HTTP polling before using existing REST recovery.
+- v0.14.2 tests simulate 400 fallback, empty live results, subscription/authentication errors, quota backoff, pagination limits, not-started status, detail recovery, and schedule health persistence. The real provider account is hosted in Render; its credentials are not available in this workspace. No production secrets or data were changed.
+- Final local validation passed: 46 backend tests, 11 web tests, 3 deployment preflight tests, production Nest/Prisma and Next builds, combined routing smoke test, and startup/service-worker syntax checks. Live credential and authenticated writes were not exercised, and production was not redeployed from this workspace.
