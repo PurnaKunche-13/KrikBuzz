@@ -1,14 +1,8 @@
-# Krikbuzz Live — v0.15.9 preview (incomplete)
+# Krikbuzz Live — v0.15.8 preview (incomplete)
 
 **Existing Render website** — Follow [START-HERE.md](START-HERE.md) for one Docker service. The split-service options below are alternatives.
 
 Original cricket social networking platform based on the 42-feature master brief. This is a development source release.
-
-## v0.15.9 responsive predictions and code formatting
-
-Live-match prediction pickers occupy the right-hand column on laptops and tablets (768px and up). On phones, they appear directly under the score, before the detailed scorecard. Both existing pickers remain available according to their original eligibility rules. Tablet navigation uses a horizontal strip to make room for both columns.
-
-Prettier is pinned in the development dependencies. Run `npm ci`, then `npm run format` to format source or `npm run format:check` to verify it. No database migration or provider configuration change is required by this layout update.
 
 ## Deploy on Render
 
