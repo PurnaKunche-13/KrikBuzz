@@ -1,3 +1,5 @@
+> **v0.16.2 update:** The practice-point balance is now used for product redemption. Public real cricket has no simulator or legacy points display. These historical notes describe earlier releases; the feed still lacks verifiable pre-delivery timing. The current practice game is free, not a verified timed contest or cash wager.
+
 # v0.15.7 — Points balance and prediction history
 
 ## Scoring

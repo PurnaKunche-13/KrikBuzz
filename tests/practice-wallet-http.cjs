@@ -5,7 +5,7 @@ const { Module, UnauthorizedException } = require('@nestjs/common');
 const { NestFactory } = require('@nestjs/core');
 const { Db } = require('../apps/api/dist/db');
 const { AuthGuard, AuthService } = require('../apps/api/dist/auth');
-const { PredictionController } = require('../apps/api/dist/fans');
+const { PredictionController, RewardsController } = require('../apps/api/dist/fans');
 const make = (id, userId, points, status = 'INCORRECT', matchId = 'sm-1') => ({
   id,
   userId,
@@ -29,7 +29,37 @@ const rows = [
 ];
 rows[4].settledAt = null;
 rows[4].actual = null;
+const debits = [],
+  orders = [];
+const reward = { id: 'official', active: true, stock: 2, cost: 20 };
 const fakeDb = {
+  $queryRaw: async () => [],
+  reward: {
+    findUnique: async () => reward,
+    update: async () => {
+      reward.stock--;
+    },
+  },
+  redemption: {
+    findUnique: async ({ where }) =>
+      orders.find(
+        (x) =>
+          x.userId === where.userId_requestId.userId &&
+          x.requestId === where.userId_requestId.requestId,
+      ),
+    create: async ({ data }) => {
+      const order = { ...data, id: 'order-' + orders.length };
+      orders.push(order);
+      return order;
+    },
+  },
+  ledger: {
+    findMany: async ({ where }) =>
+      debits.filter((d) => d.userId === where.userId && d.kind === where.kind),
+    create: async ({ data }) => {
+      debits.push({ ...data, id: 'debit-' + debits.length });
+    },
+  },
   match: {
     findMany: async () => [
       { id: 'sm-1', teamA: 'A', teamB: 'B' },
@@ -64,7 +94,7 @@ const fakeAuth = {
 };
 class TestModule {}
 Module({
-  controllers: [PredictionController],
+  controllers: [PredictionController, RewardsController],
   providers: [
     { provide: Db, useValue: fakeDb },
     { provide: AuthService, useValue: fakeAuth },
@@ -99,6 +129,27 @@ Module({
     assert.equal(card.points, history.wallet.available);
     assert.equal(card.rows.length, 3);
     assert.equal((await get('practice-summary?page=0', 'one')).status, 400);
+    const key = 'd93bcde8-5c3c-46d6-9bd1-2ef4026dd356';
+    const redeem = (requestId, token = 'one') =>
+      fetch(origin + '/api/rewards/redeem', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rewardId: 'official', requestId }),
+      });
+    const rr = await redeem(key);
+    assert.equal(rr.status, 201, await rr.clone().text());
+    assert.equal((await rr.json()).wallet.available, 17);
+    assert.equal((await (await get('wallet', 'one')).json()).available, 17);
+    assert.equal(
+      (await (await get('practice-summary', 'one')).json()).wallet.redeemed,
+      20,
+    );
+    assert.equal((await redeem(key)).status, 201);
+    assert.equal(orders.length, 1);
+    assert.equal(debits.length, 1);
+    assert.equal(reward.stock, 1);
+    assert.equal((await redeem('a93bcde8-5c3c-46d6-9bd1-2ef4026dd356')).status, 400);
+    assert.equal((await (await get('wallet', 'two')).json()).available, 30);
     console.log(
       'Authenticated practice history, per-account wallet, zero floor and card balance HTTP routes passed.',
     );

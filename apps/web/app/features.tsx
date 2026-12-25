@@ -10,6 +10,7 @@ type Item = {
   kind: string;
   ownerId: string;
   ownerName: string;
+  moderationStatus?: 'APPROVED' | 'PENDING' | 'REJECTED';
   body: { title: string; detail: string };
   createdAt: string;
 };
@@ -30,19 +31,22 @@ const blankProfile: Profile = {
 };
 function useAction() {
   const [message, setMessage] = useState(''),
-    [loading, setLoading] = useState(false);
+    [loading, setLoading] = useState(false),
+    [failed, setFailed] = useState(false);
   async function run(fn: () => Promise<void>) {
     setLoading(true);
     setMessage('');
+    setFailed(false);
     try {
       await fn();
     } catch (e) {
+      setFailed(true);
       setMessage(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
   }
-  return { message, setMessage, loading, run };
+  return { message, setMessage, loading, run, failed };
 }
 const communityTabs = [
   ['post', 'Social feed'],
@@ -76,6 +80,9 @@ export function Community({
 }) {
   const [kind, setKind] = useState(initial),
     [items, setItems] = useState<Item[]>([]),
+    [pending, setPending] = useState<Item[]>([]),
+    [loadError, setLoadError] = useState(''),
+    [initialLoading, setInitialLoading] = useState(true),
     [title, setTitle] = useState(''),
     [detail, setDetail] = useState(''),
     [search, setSearch] = useState(''),
@@ -86,47 +93,80 @@ export function Community({
     [comments, setComments] = useState<{ item: Item; rows: Item[] } | null>(null),
     [comment, setComment] = useState(''),
     [counts, setCounts] = useState<Record<string, Count[]>>({});
-  const { message, setMessage, loading, run } = useAction();
+  const { message, setMessage, loading, run, failed } = useAction();
+  const scope = [kind, token, parent, search].join('|');
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
+  const requestNumber = useRef(0);
   const refresh = useCallback(async () => {
+    const number = ++requestNumber.current;
+    const current = () =>
+      currentScope.current === scope && requestNumber.current === number;
     try {
       const privateKind = ['following', 'room', 'chat', 'dream'].includes(kind);
       if (privateKind && !token) {
-        setItems([]);
+        if (current()) {
+          setItems([]);
+          setPending([]);
+          setLoadError('');
+        }
         return;
       }
-      const data = await api<Item[]>(
-        '/community/' +
-          (privateKind ? 'mine' : 'items') +
-          '?kind=' +
-          kind +
-          (kind === 'chat' ? '&parent=' + encodeURIComponent(parent) : '') +
-          (kind === 'local' ? '&search=' + encodeURIComponent(search) : ''),
-        token,
-      );
+      const suffix =
+        '?kind=' +
+        kind +
+        (kind === 'chat' ? '&parent=' + encodeURIComponent(parent) : '');
+      const [data, review] = await Promise.all([
+        api<Item[]>(
+          '/community/' +
+            (privateKind ? 'mine' : 'items') +
+            suffix +
+            (kind === 'local' ? '&search=' + encodeURIComponent(search) : ''),
+          token,
+        ),
+        token
+          ? api<Item[]>('/community/pending' + suffix, token).catch(() => [])
+          : Promise.resolve([]),
+      ]);
+      if (!current()) return;
       setItems(data);
-      if (['poll', 'post', 'short', 'debate'].includes(kind)) {
-        const visible = data.slice(0, 15);
-        const c = await Promise.all(
-          visible.map(
-            async (item) =>
-              [
-                item.id,
-                await api<Count[]>('/community/counts?target=' + item.id),
-              ] as const,
-          ),
+      setPending(review);
+      setLoadError('');
+      if (['poll', 'post', 'short', 'debate', 'following'].includes(kind)) {
+        const entries = await Promise.all(
+          data
+            .slice(0, 15)
+            .map(
+              async (item) =>
+                [
+                  item.id,
+                  await api<Count[]>('/community/counts?target=' + item.id).catch(
+                    () => [],
+                  ),
+                ] as const,
+            ),
         );
-        setCounts(Object.fromEntries(c));
+        if (current()) setCounts(Object.fromEntries(entries));
       }
     } catch (e) {
-      setMessage(String(e));
+      if (current()) setLoadError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (current()) setInitialLoading(false);
     }
-  }, [kind, parent, search, token, setMessage]);
+  }, [kind, parent, search, token, scope]);
   useEffect(() => {
     setItems([]);
+    setPending([]);
+    setCounts({});
+    setLoadError('');
+    setInitialLoading(true);
     setComments(null);
     void refresh();
-    const t = setInterval(refresh, kind === 'chat' ? 2500 : 10000);
-    return () => clearInterval(t);
+    const t = setInterval(refresh, kind === 'chat' ? 4000 : 12000);
+    return () => {
+      clearInterval(t);
+      requestNumber.current++;
+    };
   }, [refresh, kind]);
   useEffect(() => {
     if (kind !== 'chat' || !token || !API) return;
@@ -136,7 +176,7 @@ export function Community({
     });
     socket.on('connect', () =>
       socket.emit('watch-chat', { room: parent, token }, (r: any) => {
-        if (r?.error) setMessage(r.error);
+        if (r?.error) setLoadError(r.error);
       }),
     );
     socket.on('chat-changed', refresh);
@@ -153,16 +193,21 @@ export function Community({
   async function create(e: FormEvent) {
     e.preventDefault();
     await run(async () => {
-      await api('/community/items', token, 'POST', {
+      const item = await api<Item>('/community/items', token, 'POST', {
         kind,
         title,
         detail,
         ...(kind === 'chat' ? { parentId: parent } : {}),
       });
+      if (currentScope.current !== scope) return;
       setTitle('');
       setDetail('');
       await refresh();
-      setMessage('Saved');
+      setMessage(
+        item.moderationStatus === 'PENDING'
+          ? 'Saved privately. Your submission will appear after moderation review.'
+          : 'Published successfully',
+      );
     });
   }
   async function act(action: string, target: string, value: string) {
@@ -176,7 +221,15 @@ export function Community({
     await run(async () =>
       setComments({
         item,
-        rows: await api('/community/items?kind=comment&parent=' + item.id),
+        rows: [
+          ...(await api<Item[]>('/community/items?kind=comment&parent=' + item.id)),
+          ...(!token
+            ? []
+            : await api<Item[]>(
+                '/community/pending?kind=comment&parent=' + item.id,
+                token,
+              ).catch(() => [])),
+        ],
       }),
     );
   }
@@ -280,11 +333,37 @@ export function Community({
         )}
         {!user && <p className="muted">Sign in to participate.</p>}
         {message && (
-          <p role="status" className="notice">
+          <p role={failed ? 'alert' : 'status'} className={failed ? 'error' : 'notice'}>
             {message}
           </p>
         )}
+        {loadError && (
+          <div className="error" role="alert">
+            <span>{loadError}</span>
+            <button type="button" onClick={() => void refresh()}>
+              Retry
+            </button>
+          </div>
+        )}
       </section>
+      {pending.length > 0 && (
+        <section className="panel inner">
+          <h3>Your submissions</h3>
+          {pending.map((item) => (
+            <div className="listrow" key={item.id}>
+              <div>
+                <b>{item.body.title}</b>
+                <small>{item.body.detail}</small>
+              </div>
+              <small>
+                {item.moderationStatus === 'REJECTED'
+                  ? 'Not approved'
+                  : 'Awaiting review · only visible to you'}
+              </small>
+            </div>
+          ))}
+        </section>
+      )}
       {items.map((item) => (
         <article className="panel inner" key={item.id}>
           <div className="section-head">
@@ -388,7 +467,14 @@ export function Community({
           )}
         </article>
       ))}
-      {!items.length && <section className="panel inner muted">No entries yet.</section>}
+      {initialLoading ? (
+        <section className="panel inner muted">Loading community…</section>
+      ) : (
+        !items.length &&
+        !loadError && (
+          <section className="panel inner muted">No published entries yet.</section>
+        )
+      )}
       {comments && (
         <section className="panel inner">
           <div className="section-head">
@@ -400,6 +486,11 @@ export function Community({
           {comments.rows.map((c) => (
             <p className="listrow" key={c.id}>
               {c.ownerName}: {c.body.title}
+              {c.moderationStatus === 'PENDING'
+                ? ' · Awaiting review'
+                : c.moderationStatus === 'REJECTED'
+                  ? ' · Not approved'
+                  : ''}
             </p>
           ))}
           {user && (
@@ -407,18 +498,18 @@ export function Community({
               onSubmit={(e) => {
                 e.preventDefault();
                 void run(async () => {
-                  await api('/community/items', token, 'POST', {
+                  const entry = await api<Item>('/community/items', token, 'POST', {
                     kind: 'comment',
                     title: comment,
                     parentId: comments.item.id,
                   });
                   setComment('');
-                  setComments({
-                    ...comments,
-                    rows: await api(
-                      '/community/items?kind=comment&parent=' + comments.item.id,
-                    ),
-                  });
+                  await viewComments(comments.item);
+                  setMessage(
+                    entry.moderationStatus === 'PENDING'
+                      ? 'Comment saved for review.'
+                      : 'Comment published.',
+                  );
                 });
               }}
             >
@@ -1756,26 +1847,61 @@ export function AdminExpansion({
       </section>
       <section className="panel inner">
         <h2>Community moderation</h2>
+        {message && (
+          <p role="status" className="notice">
+            {message}
+          </p>
+        )}
+        {!content.length && <p className="muted">No community entries to review.</p>}
         {content.map((c) => (
           <div className="listrow" key={c.id}>
-            <div>
+            <div className="grow">
               <b>
-                {c.kind} · {c.ownerName}
+                {c.kind} · {c.ownerName} · {c.moderationStatus || 'APPROVED'}
               </b>
               <small>{c.body.title}</small>
+              <p>{c.body.detail}</p>
             </div>
-            <button
-              className="secondary"
-              disabled={loading}
-              onClick={() =>
-                void run(async () => {
-                  await api('/admin/community/' + c.id, token, 'DELETE');
-                  await load();
-                })
-              }
-            >
-              Remove
-            </button>
+            <div className="feature-tabs">
+              {c.moderationStatus === 'PENDING' &&
+                (['APPROVED', 'REJECTED'] as const).map((status) => (
+                  <button
+                    key={status}
+                    className={status === 'APPROVED' ? 'primary' : 'secondary'}
+                    disabled={loading}
+                    onClick={() =>
+                      void run(async () => {
+                        await api(
+                          '/admin/community/' + c.id + '/moderation',
+                          token,
+                          'PUT',
+                          { status },
+                        );
+                        await load();
+                        setMessage(
+                          status === 'APPROVED'
+                            ? 'Content published.'
+                            : 'Content rejected.',
+                        );
+                      })
+                    }
+                  >
+                    {status === 'APPROVED' ? 'Approve' : 'Reject'}
+                  </button>
+                ))}
+              <button
+                className="secondary"
+                disabled={loading}
+                onClick={() =>
+                  void run(async () => {
+                    await api('/admin/community/' + c.id, token, 'DELETE');
+                    await load();
+                  })
+                }
+              >
+                Remove
+              </button>
+            </div>
           </div>
         ))}
       </section>

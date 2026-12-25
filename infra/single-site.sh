@@ -1,5 +1,5 @@
 #!/bin/sh
-echo "Krikbuzz v0.16.1 combined startup: web + API + feed"
+echo "Krikbuzz v0.16.2 combined startup: web + API + feed"
 set -eu
 # Production launcher for a single Docker instance. Never run several local Redis copies as a cluster.
 export KB_SINGLE_SITE=true KB_ROLE=combined CRICKET_DATA_MODE="${CRICKET_DATA_MODE:-real}" NODE_ENV=production

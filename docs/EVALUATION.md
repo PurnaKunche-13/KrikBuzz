@@ -1,3 +1,5 @@
+> **v0.16.2 update:** The practice-point balance is now used for product redemption. Public real cricket has no simulator or legacy points display. These historical notes describe earlier releases; the feed still lacks verifiable pre-delivery timing. The current practice game is free, not a verified timed contest or cash wager.
+
 # Krikbuzz Live v0.16.0 — evaluator handoff
 
 This release extends the existing project, not a second application. Real matches remain available through Sportmonks. The synthetic match with the exact ID `demo` is labelled **Always-live demo (simulation)** and exists even in real-data mode. The database migration adds MatchOverPick and MatchChat tables without dropping or resetting existing data. Contract points are non-redeemable match ranking points, independent of older practice points and the reward-store wallet.

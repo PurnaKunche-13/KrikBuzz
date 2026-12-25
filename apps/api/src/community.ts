@@ -1,3 +1,4 @@
+import { checkBasicContent, moderateCommunity } from './community-moderation';
 import { answerMatch, fixtureAnswer } from './analyst';
 import {
   Controller,
@@ -72,27 +73,6 @@ function publicItem(item: any) {
     return { ...item, body: { title: item.body.title, detail: '' } };
   return item;
 }
-async function moderate(content: string) {
-  if (/\b(kill yourself|racial slur)\b/i.test(content))
-    throw new BadRequestException('Message blocked by basic moderation');
-  if (!process.env.AI_API_KEY) return;
-  const r = await fetch(
-    process.env.AI_MODERATION_URL || 'https://api.openai.com/v1/moderations',
-    {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + process.env.AI_API_KEY,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ model: 'omni-moderation-latest', input: content }),
-      signal: AbortSignal.timeout(10000),
-    },
-  );
-  if (!r.ok) throw new BadRequestException('Moderation service temporarily unavailable');
-  const data = await r.json();
-  if (data.results?.some((x: any) => x.flagged))
-    throw new BadRequestException('Content did not pass moderation');
-}
 @Controller('community')
 export class CommunityController {
   constructor(
@@ -101,7 +81,11 @@ export class CommunityController {
   ) {}
   private async canEnter(userId: string, roomId: string) {
     const room = await this.db.communityItem.findUnique({ where: { id: roomId } });
-    if (!room || !['room', 'club'].includes(room.kind))
+    if (
+      !room ||
+      room.moderationStatus !== 'APPROVED' ||
+      !['room', 'club'].includes(room.kind)
+    )
       throw new NotFoundException('Room or club not found');
     if (
       room.ownerId !== userId &&
@@ -126,11 +110,19 @@ export class CommunityController {
     if (kind === 'comment') {
       if (!parent) throw new BadRequestException('Parent required');
       const item = await this.db.communityItem.findUnique({ where: { id: parent } });
-      if (!item || !['post', 'debate', 'short', 'poll'].includes(item.kind))
+      if (
+        !item ||
+        item.moderationStatus !== 'APPROVED' ||
+        !['post', 'debate', 'short', 'poll'].includes(item.kind)
+      )
         throw new NotFoundException();
     }
     const rows = await this.db.communityItem.findMany({
-      where: { kind, ...(parent ? { parentId: parent } : {}) },
+      where: {
+        kind,
+        moderationStatus: 'APPROVED',
+        ...(parent ? { parentId: parent } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
@@ -170,7 +162,7 @@ export class CommunityController {
       if (parent && parent !== 'global') await this.canEnter(req.user.id, parent);
       return (
         await this.db.communityItem.findMany({
-          where: { kind, parentId: parent || 'global' },
+          where: { kind, moderationStatus: 'APPROVED', parentId: parent || 'global' },
           orderBy: { createdAt: 'desc' },
           take: 100,
         })
@@ -182,12 +174,44 @@ export class CommunityController {
         select: { target: true },
       });
       return this.db.communityItem.findMany({
-        where: { kind: 'post', ownerId: { in: follows.map((f) => f.target) } },
+        where: {
+          kind: 'post',
+          moderationStatus: 'APPROVED',
+          ownerId: { in: follows.map((f) => f.target) },
+        },
         orderBy: { createdAt: 'desc' },
         take: 100,
       });
     }
     throw new BadRequestException('Unknown private section');
+  }
+  @Get('pending')
+  @UseGuards(AuthGuard)
+  async pending(
+    @Req() req: AuthRequest,
+    @Query('kind') kind: string,
+    @Query('parent') parent?: string,
+  ) {
+    if (
+      !['post', 'short', 'club', 'debate', 'chat', 'local', 'poll', 'comment'].includes(
+        kind,
+      )
+    )
+      return [];
+    return this.db.communityItem.findMany({
+      where: {
+        ownerId: req.user.id,
+        kind,
+        moderationStatus: { in: ['PENDING', 'REJECTED'] },
+        ...(kind === 'chat'
+          ? { parentId: parent || 'global' }
+          : kind === 'comment'
+            ? { parentId: parent || '' }
+            : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
   }
   @Post('items') @UseGuards(AuthGuard) async create(
     @Req() req: AuthRequest,
@@ -240,13 +264,21 @@ export class CommunityController {
       const parent = await this.db.communityItem.findUnique({
         where: { id: p.parentId },
       });
-      if (!parent || !['post', 'debate', 'short', 'poll'].includes(parent.kind))
+      if (
+        !parent ||
+        parent.moderationStatus !== 'APPROVED' ||
+        !['post', 'debate', 'short', 'poll'].includes(parent.kind)
+      )
         throw new NotFoundException();
     }
-    if (!['dream', 'room'].includes(p.kind)) await moderate(p.title + ' ' + p.detail);
+    let moderationStatus: 'APPROVED' | 'PENDING' = 'APPROVED';
+    if (p.kind === 'room') checkBasicContent(p.title);
+    else if (p.kind !== 'dream')
+      moderationStatus = await moderateCommunity(p.title + ' ' + p.detail);
     const item = await this.db.communityItem.create({
       data: {
         kind: p.kind,
+        moderationStatus,
         ownerId: req.user.id,
         ownerName: req.user.name,
         parentId:
@@ -261,7 +293,8 @@ export class CommunityController {
         },
       },
     });
-    if (p.kind === 'chat') await this.live.publishChat(p.parentId || 'global');
+    if (p.kind === 'chat' && moderationStatus === 'APPROVED')
+      await this.live.publishChat(p.parentId || 'global').catch(() => {});
     return publicItem(item);
   }
   @Post('action') @UseGuards(AuthGuard) async action(
@@ -294,7 +327,7 @@ export class CommunityController {
     }
     if (p.kind === 'join' || p.kind === 'vote' || p.kind === 'like') {
       const item = await this.db.communityItem.findUnique({ where: { id: p.target } });
-      if (!item) throw new NotFoundException();
+      if (!item || item.moderationStatus !== 'APPROVED') throw new NotFoundException();
       const detail = (item.body as any).detail as string;
       if (p.kind === 'join') {
         if (!['room', 'club'].includes(item.kind)) throw new BadRequestException();
@@ -344,13 +377,9 @@ export class CommunityController {
     });
   }
   @Get('trophies') @UseGuards(AuthGuard) async trophies(@Req() req: AuthRequest) {
-    const wins =
-      (await this.db.prediction.count({
-        where: { userId: req.user.id, points: { gt: 0 } },
-      })) +
-      (await this.db.overPrediction.count({
-        where: { userId: req.user.id, points: { gt: 0 } },
-      }));
+    const wins = await this.db.practicePrediction.count({
+      where: { userId: req.user.id, status: 'CORRECT' },
+    });
     const correct = await this.db.fanAction.count({
       where: { userId: req.user.id, kind: 'quiz', value: 'correct' },
     });
