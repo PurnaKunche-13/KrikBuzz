@@ -41,4 +41,4 @@ The Sportmonks token is server-only. Never put it in NEXT_PUBLIC_* variables, mo
 - https://docs.sportmonks.com/v2/cricket-api/relationships/scoreboards
 - No claim of provider response compatibility or actual live data access until a valid cricket token is configured and exercised.
 
-To use the retained explicit simulator for development only, set CRICKET_DATA_MODE=demo and restart. It is never the default.
+Since v0.16.0 the labelled evaluator match demo always runs alongside real matches. CRICKET_DATA_MODE=demo enables demo-only development and the older simulator features. See EVALUATION.md.

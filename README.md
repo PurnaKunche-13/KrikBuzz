@@ -1,8 +1,12 @@
-# Krikbuzz Live — v0.15.10 preview (incomplete)
+# Krikbuzz Live — v0.16.1 preview (incomplete)
 
 **Existing Render website** — Follow [START-HERE.md](START-HERE.md) for one Docker service. The split-service options below are alternatives.
 
 Original cricket social networking platform based on the 42-feature master brief. This is a development source release.
+
+**v0.16.1 mobile UI fix:** Removes the secondary unavailable real-match next-ball grid on phones (up to 767px). The working practice picker, simulator, desktop/tablet and prediction-history pages are retained.
+
+**Evaluator contract:** [docs/EVALUATION.md](docs/EVALUATION.md) contains exact routes, configuration, 50-client tests, status of requirements, and walkthrough explanations. The new always-live demo is clearly separate from real matches.
 
 ## v0.15.10 cricket feed recovery
 

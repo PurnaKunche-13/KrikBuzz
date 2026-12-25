@@ -18,8 +18,11 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set the Supabase database connection in .env}
       REDIS_URL: redis://redis:6379
-      SUPABASE_URL: ${SUPABASE_URL:?Set Supabase URL}
-      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?Set Supabase publishable key}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-}
+      AUTH_ADMIN_EMAIL: ${AUTH_ADMIN_EMAIL:-}
+      AUTH_ADMIN_PASSWORD: ${AUTH_ADMIN_PASSWORD:-}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       ADMIN_USER_IDS: ${ADMIN_USER_IDS:-}
       WEB_ORIGINS: ${WEB_ORIGINS:-http://localhost:3000}
@@ -32,7 +35,7 @@ services:
       SPORTMONKS_PAST_DAYS: ${SPORTMONKS_PAST_DAYS:-30}
       SPORTMONKS_FUTURE_DAYS: ${SPORTMONKS_FUTURE_DAYS:-30}
       SPORTMONKS_SCHEDULE_MS: ${SPORTMONKS_SCHEDULE_MS:-300000}
-      AI_AUTO_COMMENTARY: ${AI_AUTO_COMMENTARY:-false}
+      AI_AUTO_COMMENTARY: ${AI_AUTO_COMMENTARY:-true}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_API_URL: ${AI_API_URL:-https://api.openai.com/v1/chat/completions}
       AI_MODEL: ${AI_MODEL:-gpt-4o-mini}

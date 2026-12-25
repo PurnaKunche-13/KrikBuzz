@@ -52,6 +52,7 @@ model BallEvent {
   score Json
   createdAt DateTime @default(now())
   @@unique([matchId, sequence])
+  @@index([createdAt])
 }
 model Prediction {
   id String @id @default(cuid())
@@ -254,4 +255,32 @@ model RewardImage {
   id String @id
   data Bytes
   createdAt DateTime @default(now())
+}
+
+// Evaluation over predictions have separate, non-redeemable match points.
+model MatchOverPick {
+  id String @id @default(cuid())
+  userId String
+  matchId String
+  game Int
+  innings Int
+  over Int
+  bucket String
+  actual String?
+  points Int?
+  createdAt DateTime @default(now())
+  @@unique([userId, matchId, game, innings, over])
+  @@index([matchId, game, innings, over, points])
+  @@index([matchId, userId])
+}
+
+model MatchChat {
+  id String @id @default(cuid())
+  matchId String
+  userId String
+  name String
+  text String
+  createdAt DateTime @default(now())
+  @@index([matchId, createdAt])
+  @@index([userId, createdAt])
 }

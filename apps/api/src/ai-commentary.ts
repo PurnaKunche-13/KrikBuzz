@@ -8,6 +8,8 @@ import {
   Logger,
 } from '@nestjs/common';
 import { matchSource } from './data-mode';
+import { aiChoice,ballLines } from './contract-ai';
+import type { Score } from '@krikbuzz/contracts';
 import { Db } from './db';
 @Injectable()
 export class CommentaryWorker implements OnModuleInit, OnModuleDestroy {
@@ -17,8 +19,8 @@ export class CommentaryWorker implements OnModuleInit, OnModuleDestroy {
   constructor(private db: Db) {}
   onModuleInit() {
     if (process.env.KB_ROLE === 'api') return;
-    if (process.env.AI_API_KEY && process.env.AI_AUTO_COMMENTARY === 'true')
-      this.timer = setInterval(() => void this.tick(), 4000);
+    if (process.env.AI_API_KEY && process.env.AI_AUTO_COMMENTARY !== 'false')
+      this.timer = setInterval(() => void this.tick(), 2000);
   }
   onModuleDestroy() {
     if (this.timer) clearInterval(this.timer);
@@ -27,57 +29,19 @@ export class CommentaryWorker implements OnModuleInit, OnModuleDestroy {
     if (this.busy) return;
     this.busy = true;
     try {
-      const fresh = await this.db.ballEvent.findMany({
-        where: {
-          match: { source: matchSource() },
-          createdAt: { gte: new Date(Date.now() - 300000) },
-        },
-        orderBy: { createdAt: 'asc' },
-        take: 200,
-      });
-      const done = await this.db.aICommentary.findMany({
-        where: { eventId: { in: fresh.map((x) => x.id) } },
-        select: { eventId: true },
-      });
-      const set = new Set(done.map((x) => x.eventId));
-      const next = fresh.find((x) => !set.has(x.id));
-      if (!next) return;
-      const r = await fetch(
-        process.env.AI_API_URL || 'https://api.openai.com/v1/chat/completions',
-        {
-          method: 'POST',
-          headers: {
-            Authorization: 'Bearer ' + process.env.AI_API_KEY,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model: process.env.AI_MODEL || 'gpt-4o-mini',
-            messages: [
-              {
-                role: 'system',
-                content:
-                  'Write one concise cricket commentary sentence from supplied cricket provider or explicitly labeled simulator event. Do not invent details.',
-              },
-              { role: 'user', content: JSON.stringify(next) },
-            ],
-          }),
-          signal: AbortSignal.timeout(12000),
-        },
-      );
-      if (!r.ok) throw new Error('AI provider returned ' + r.status);
-      const data = await r.json();
-      const text = String(data.choices?.[0]?.message?.content || '').slice(0, 500);
-      if (text)
-        await this.db.aICommentary.upsert({
-          where: { eventId: next.id },
-          create: {
-            eventId: next.id,
-            matchId: next.matchId,
-            sequence: next.sequence,
-            text,
-          },
-          update: {},
-        });
+      const fresh=await this.db.$queryRaw<{id:string,matchId:string,sequence:number,outcome:string,score:unknown}[]>`
+        SELECT b.id,b."matchId",b.sequence,b.outcome,b.score FROM "BallEvent" b
+        JOIN "Match" m ON m.id=b."matchId"
+        LEFT JOIN "AICommentary" a ON a."eventId"=b.id
+        WHERE a."eventId" IS NULL AND (m.source=${matchSource()} OR m.id='demo') 
+        AND b."createdAt">=NOW()-INTERVAL '1 day'
+        ORDER BY b."createdAt" DESC LIMIT 4`;
+      await Promise.all(fresh.map(async next=>{
+        const lines=ballLines(next.score as Score,next.outcome);
+        const chosen=await aiChoice('Select the most suitable single commentary line for this delivery; choose 0 or 1. Do not invent facts.',{event:next,lines},['0','1']);
+        if(chosen===null)return;
+        await this.db.aICommentary.upsert({where:{eventId:next.id},create:{eventId:next.id,matchId:next.matchId,sequence:next.sequence,text:lines[Number(chosen)]},update:{}});
+      }));
     } catch (e) {
       this.log.warn(String(e));
     } finally {

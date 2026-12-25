@@ -3,6 +3,8 @@ import 'reflect-metadata';
 import { Module, Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { NestFactory, APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { NativeHub } from './native-hub';
+import { MatchContractController } from './match-contract';
 import { Db } from './db';
 import { RewardImageController } from './reward-image';
 import { AuthService, AuthController, AuthGuard } from './auth';
@@ -35,7 +37,7 @@ class Health {
         await Promise.all([this.db.$queryRaw`SELECT 1`, this.fast.ping()]);
         return {
           status: 'ok',
-          release: '0.15.10',
+          release: '0.16.1',
           deployment: process.env.KB_SINGLE_SITE === 'true' ? 'combined' : 'api',
         };
       } catch {
@@ -55,6 +57,7 @@ class Health {
     Health,
     AuthController,
     MatchController,
+    MatchContractController,
     PredictionController,
     LeaderboardController,
     RewardsController,
@@ -71,6 +74,7 @@ class Health {
     AuthGuard,
     LiveService,
     LiveGateway,
+    NativeHub,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
   ],
 })
@@ -105,7 +109,9 @@ async function main() {
   app.enableShutdownHooks();
   if (process.env.KB_SINGLE_SITE === 'true')
     await (await import('./site')).attachSite(app);
+  else app.use((req:any,_res:any,next:()=>void)=>{if(req.url.startsWith('/api/'))req.url=req.url.slice(4);next();});
   const db = app.get(Db);
+  await app.get(AuthService).provisionAdmin();
   if (cricketMode() === 'demo')
     for (const reward of [
       {
@@ -124,6 +130,8 @@ async function main() {
       },
     ])
       await db.reward.upsert({ where: { id: reward.id }, create: reward, update: {} });
+  await app.init();
+  app.get(NativeHub).attach(app.getHttpServer());
   await app.listen(Number(process.env.PORT || 4000), '0.0.0.0');
 }
 main().catch((e) => {

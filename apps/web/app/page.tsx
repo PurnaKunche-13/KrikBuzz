@@ -13,6 +13,8 @@ import { BoundaryTotals, MatchReport } from './match-centre';
 import { mergeFast, mergePersisted, detailsBehind } from './live-score-state';
 import { API, configError, request } from './http';
 import { PointsWallet } from './points-wallet';
+import { EmailLogin } from './email-login';
+import { ContractCentre } from './contract-centre';
 import { MatchSummary } from './match-summary';
 import { io } from 'socket.io-client';
 import {
@@ -375,7 +377,7 @@ export default function Home() {
             const rank = (m: MatchView) =>
               m.score.status === 'LIVE' ? 0 : m.score.status === 'UPCOMING' ? 1 : 2;
             return (
-              rank(a) - rank(b) ||
+              rank(a) - rank(b) || (a.id==='demo'?1:0)-(b.id==='demo'?1:0) ||
               (Date.parse(a.startsAt || '') || 0) - (Date.parse(b.startsAt || '') || 0)
             );
           });
@@ -384,7 +386,7 @@ export default function Home() {
             return sorted.map((m) => mergePersisted(prior.get(m.id) ?? null, m));
           });
           setId((old) => (sorted.some((m) => m.id === old) ? old : sorted[0]?.id || ''));
-          if (sorted.length && sorted.every((m) => m.source === 'sportmonks'))
+          if (sorted.length)
             try {
               localStorage.setItem('kb:real-matches', JSON.stringify(sorted));
             } catch {}
@@ -988,7 +990,7 @@ export default function Home() {
       </section>
     );
   const predictionCard = (
-    <section className="panel prediction">
+    <section className={'panel prediction' + (liveMode && match?.source === 'sportmonks' ? ' real-next-ball-card' : '')}>
       <div className="section-head">
         <div>
           <p className="eyebrow">{liveMode ? 'REAL CRICKET' : 'SIMULATOR'}</p>
@@ -1087,7 +1089,7 @@ export default function Home() {
           <span>
             Development release
             <br />
-            <small>v0.15.10 · {liveMode ? 'Real cricket' : 'Simulator'}</small>
+            <small>v0.16.1 · {liveMode ? 'Real cricket' : 'Simulator'}</small>
           </span>
         </div>
       </aside>
@@ -1102,7 +1104,7 @@ export default function Home() {
             <span
               className={
                 'livebadge ' +
-                (connected && !offline && (!liveMode || provider?.health === 'connected')
+                (connected && !offline && (!liveMode || match?.source==='demo' || provider?.health === 'connected')
                   ? ''
                   : 'dim')
               }
@@ -1114,6 +1116,8 @@ export default function Home() {
                   ? 'Offline cache'
                   : socketError
                     ? 'Reconnecting'
+                    : match?.source==='demo'
+                      ? connected?'Demo connected':'Reconnecting'
                     : liveMode
                       ? provider?.health === 'connected'
                         ? connected
@@ -1413,7 +1417,8 @@ export default function Home() {
               </section>
               <div className="live-match-side">
                 <div className="live-match-pickers">
-                  {!liveMode && predictionCard}
+                  {match && <ContractCentre key={match.id} match={match} token={user?token:''} onSignIn={()=>go('Profile')}/>}
+                  {!liveMode && match?.id!=='demo' && predictionCard}
                   {liveMode && match?.source === 'sportmonks' ? (
                     <LivePractice
                       key={match.id}
@@ -1424,10 +1429,10 @@ export default function Home() {
                       onWallet={onPracticeWallet}
                       onConfirmed={onPracticeConfirmed}
                     />
-                  ) : (
+                  ) : match?.id!=='demo' ? (
                     thirdCard
-                  )}
-                  {liveMode && predictionCard}
+                  ) : null}
+                  {liveMode && match?.source==='sportmonks' && predictionCard}
                 </div>
                 <div className="live-match-extras">
                   <section className="panel inner">
@@ -1805,7 +1810,7 @@ export default function Home() {
             ) : (
               <>
                 <h2>Join Krikbuzz Live</h2>
-                <p className="muted">Sign in securely with your Google account.</p>
+                <p className="muted">Sign in with Google or email and password.</p>
                 {sessionError && <p role="alert">{sessionError}</p>}
                 {token ? (
                   <>
@@ -1833,8 +1838,10 @@ export default function Home() {
                     </button>
                   </>
                 ) : (
+                  <>
+                  <EmailLogin/>
                   <button
-                    className="primary wide"
+                    className="secondary wide"
                     disabled={!ready || !!authWork}
                     onClick={login}
                   >
@@ -1844,6 +1851,7 @@ export default function Home() {
                         ? 'Checking session…'
                         : 'Continue with Google'}
                   </button>
+                  </>
                 )}
               </>
             )}
