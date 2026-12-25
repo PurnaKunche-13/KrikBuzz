@@ -1,8 +1,10 @@
-# Krikbuzz Live — v0.17.0
+# Krikbuzz Live — v0.18.0
 
 **Existing Render website** — Follow [START-HERE.md](START-HERE.md) for one Docker service. The split-service options below are alternatives.
 
 Original cricket social networking platform based on the 42-feature master brief. This is a development source release.
+
+**v0.18.0:** Interactive polls, verified team-specific Dream XI squads, administrator-managed quizzes, paid 20-member fan clubs and immediate community publishing. See [community changes](docs/COMMUNITY-GAMES.md).
 
 **v0.17.0:** Delivery checkout for physical rewards, one atomic practice-point debit, estimated delivery date 10 calendar days after the order (India business timezone), a customer tracking timeline, and administrator shipment updates. Back up the database before applying the additive migration. Older order records remain intact; missing addresses and historical dates are not fabricated. See [reward delivery](docs/REWARD-DELIVERY.md).
 

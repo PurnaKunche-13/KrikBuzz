@@ -2886,3 +2886,119 @@ main > .panel + .column {
     font-size: 16px;
   }
 }
+
+/* Community interactions retain Krikbuzz's original visual identity. */
+.poll-compose-options,
+.poll-card,
+.poll-result {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.poll-option-input,
+.poll-result-label,
+.club-members {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.poll-option-input input {
+  min-width: 0;
+  flex: 1;
+}
+.poll-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.poll-toggle input,
+.dream-player input {
+  width: auto;
+  accent-color: #baf76d;
+}
+.poll-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  padding: 12px;
+  border: 1px solid #35484c;
+  background: #192830;
+  color: inherit;
+  border-radius: 10px;
+  width: 100%;
+}
+.poll-choice.poll-chosen {
+  border-color: #baf76d;
+  background: #21362d;
+}
+.poll-choice:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.poll-indicator {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border: 1px solid #819698;
+  border-radius: 50%;
+  color: #baf76d;
+}
+.poll-indicator.square {
+  border-radius: 5px;
+}
+.poll-chosen .poll-indicator {
+  border-color: #baf76d;
+}
+.poll-result {
+  flex: 1;
+  gap: 7px;
+}
+.poll-result-label {
+  overflow-wrap: anywhere;
+}
+.poll-result-label small {
+  flex-shrink: 0;
+}
+.poll-track {
+  height: 6px;
+  overflow: hidden;
+  background: #0e191e;
+  border-radius: 5px;
+}
+.poll-track > span {
+  display: block;
+  height: 100%;
+  background: #baf76d;
+  border-radius: 5px;
+  transition: width 0.2s;
+}
+.dream-selects,
+.dream-player-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.dream-player {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #35484c;
+  border-radius: 8px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.dream-player.selected {
+  border-color: #baf76d;
+  background: #21362d;
+}
+@media (max-width: 540px) {
+  .dream-selects,
+  .dream-player-grid {
+    grid-template-columns: 1fr;
+  }
+}

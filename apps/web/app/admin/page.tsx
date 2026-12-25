@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { User, MatchView, PlatformUpdate } from '@krikbuzz/contracts';
 import { AdminExpansion } from '../features';
+import { AdminGames } from '../community-widgets';
 import { AdminOrders, orderIsOpen, type RewardOrder } from '../reward-orders';
 import { googleSignIn, signOut, useSession, completeAuthTiming } from '../supabase-auth';
 import { request, uploadRewardImage, rewardImageSrc } from '../http';
@@ -50,6 +51,7 @@ const tabs = [
   'Orders',
   'Platform updates',
   'Management',
+  'Quiz & squads',
 ] as const;
 type Tab = (typeof tabs)[number];
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -511,6 +513,7 @@ export default function AdminPage() {
                     ['Platform updates', 'Publish release notes and announcements.'],
                     [
                       'Management',
+                      'Quiz & squads',
                       'Manage user accounts, matches, predictions and moderation.',
                     ],
                   ].map(([t, d]) => (
@@ -747,6 +750,7 @@ export default function AdminPage() {
             />
           )}
           {tab === 'Platform updates' && <UpdatePanel token={token} />}
+          {tab === 'Quiz & squads' && <AdminGames token={token} />}
           {tab === 'Management' && (
             <>
               <section className="panel inner">

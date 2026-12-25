@@ -790,7 +790,7 @@ export default function Home() {
           <span>
             Development release
             <br />
-            <small>v0.17.0 · Real cricket</small>
+            <small>v0.18.0 · Real cricket</small>
           </span>
         </div>
       </aside>
@@ -1327,7 +1327,15 @@ export default function Home() {
             onSignIn={() => go('Profile')}
           />
         )}
-        {page === 'Community' && <Community token={token} user={user} />}
+        {page === 'Community' && (
+          <Community
+            token={token}
+            user={user}
+            wallet={wallet}
+            onWallet={onPracticeWallet}
+            onWalletRefresh={onPracticeConfirmed}
+          />
+        )}
         {page === 'Fan zone' && (
           <FanZone token={token} user={user} match={match} score={score} />
         )}

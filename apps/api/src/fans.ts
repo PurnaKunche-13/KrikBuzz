@@ -1,3 +1,5 @@
+import { choicesSchema, rosterSchema, lockQuiz, removeItem } from './community-games';
+import { checkBasicContent } from './community-moderation';
 import {
   checkoutSchema,
   estimatedDeliveryDate,
@@ -609,6 +611,84 @@ export class AdminController {
     });
   }
 
+  @Get('quiz') quizzes() {
+    return this.db.quizQuestion.findMany({
+      where: { deletedAt: null },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+  }
+  @Post('quiz') async publishQuiz(@Body() body: unknown) {
+    const data = parse(
+      z.object({
+        q: z.string().trim().min(1).max(500),
+        options: choicesSchema,
+        correctOption: z.string().trim().max(128),
+      }),
+      body,
+    );
+    if (!data.options.includes(data.correctOption))
+      throw new BadRequestException('Select a correct answer from the options');
+    checkBasicContent(data.q + ' ' + data.options.join(' '));
+    return this.db.$transaction(async (tx) => {
+      await lockQuiz(tx);
+      await tx.quizQuestion.updateMany({
+        where: { active: true },
+        data: { active: false },
+      });
+      return tx.quizQuestion.create({ data: { ...data, active: true } });
+    });
+  }
+  @Put('quiz/:id/publish') async republishQuiz(@Param('id') id: string) {
+    return this.db.$transaction(async (tx) => {
+      await lockQuiz(tx);
+      const q = await tx.quizQuestion.findUnique({ where: { id } });
+      if (!q || q.deletedAt) throw new NotFoundException();
+      await tx.quizQuestion.updateMany({
+        where: { active: true },
+        data: { active: false },
+      });
+      return tx.quizQuestion.update({ where: { id }, data: { active: true } });
+    });
+  }
+  @Delete('quiz/:id') async deleteQuiz(@Param('id') id: string) {
+    return this.db.$transaction(async (tx) => {
+      await lockQuiz(tx);
+      await tx.quizQuestion.update({
+        where: { id },
+        data: { active: false, deletedAt: new Date() },
+      });
+      return { ok: true };
+    });
+  }
+  @Get('rosters') rosters() {
+    return this.db.dreamRoster.findMany({ orderBy: { teamName: 'asc' } });
+  }
+  @Post('rosters') saveRoster(@Body() body: unknown) {
+    const p = parse(rosterSchema, body);
+    const competition =
+      p.category === 'NATIONAL'
+        ? 'International'
+        : p.category === 'IPL'
+          ? 'IPL'
+          : p.competition;
+    return this.db.dreamRoster.upsert({
+      where: {
+        category_competition_teamName: {
+          category: p.category,
+          competition,
+          teamName: p.teamName,
+        },
+      },
+      create: { ...p, competition },
+      update: { players: p.players },
+    });
+  }
+  @Delete('rosters/:id') async deleteRoster(@Param('id') id: string) {
+    await this.db.dreamRoster.delete({ where: { id } });
+    return { ok: true };
+  }
+
   @Get('community') async community() {
     const kinds = ['post', 'short', 'debate', 'comment', 'chat', 'local', 'club', 'poll'];
     const [pending, recent] = await Promise.all([
@@ -636,7 +716,11 @@ export class AdminController {
     );
     return this.db.$transaction(async (tx) => {
       const result = await tx.communityItem.updateMany({
-        where: { id, moderationStatus: 'PENDING' },
+        where: {
+          id,
+          moderationStatus: 'PENDING',
+          ...(status === 'APPROVED' ? { kind: { not: 'club' } } : {}),
+        },
         data: { moderationStatus: status },
       });
       if (!result.count) throw new ConflictException('Post is no longer awaiting review');
@@ -651,7 +735,7 @@ export class AdminController {
     @Req() req: AuthRequest,
   ) {
     return this.db.$transaction(async (tx) => {
-      await tx.communityItem.delete({ where: { id } });
+      await removeItem(tx, id);
       await tx.audit.create({
         data: { actorId: req.user.id, action: 'REMOVE_CONTENT', target: id },
       });

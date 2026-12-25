@@ -74,7 +74,7 @@ const fakeDb = {
   audit: { create: async ({ data }) => audit.push(data) },
   ledger: {
     findMany: async ({ where }) =>
-      debits.filter((d) => d.userId === where.userId && d.kind === where.kind),
+      debits.filter((d) => d.userId === where.userId && where.kind.in.includes(d.kind)),
     create: async ({ data }) => {
       debits.push({ ...data, id: 'debit-' + debits.length });
     },

@@ -7,9 +7,10 @@ export type PracticeEntry = {
   points: number | null;
   settledAt?: Date | null;
 };
-export type PracticeDebit = { id: string; delta: number; createdAt: Date };
+export type PracticeDebit = { id: string; delta: number; createdAt: Date; kind?: string };
 export type PracticeWallet = {
   redeemed: number;
+  clubSpent: number;
   correctionOffset: number;
   available: number;
   earned: number;
@@ -34,6 +35,7 @@ export function computePracticeWallet(
   const wallet: PracticeWallet = {
     available: 0,
     redeemed: 0,
+    clubSpent: 0,
     correctionOffset: 0,
     earned: 0,
     deducted: 0,
@@ -48,7 +50,8 @@ export function computePracticeWallet(
   const spend = (debit: PracticeDebit) => {
     if (debit.delta >= 0) return;
     balance += debit.delta;
-    wallet.redeemed -= debit.delta;
+    if (debit.kind === 'PRACTICE_CLUB_CREATION') wallet.clubSpent -= debit.delta;
+    else wallet.redeemed -= debit.delta;
   };
   for (const row of rows) {
     while (
@@ -90,9 +93,13 @@ export async function readPracticeWallet(tx: PracticeTx, userId: string) {
     select: { id: true, status: true, points: true, settledAt: true },
   });
   const debits = await tx.ledger.findMany({
-    where: { userId, kind: 'PRACTICE_REDEMPTION', delta: { lt: 0 } },
+    where: {
+      userId,
+      kind: { in: ['PRACTICE_REDEMPTION', 'PRACTICE_CLUB_CREATION'] },
+      delta: { lt: 0 },
+    },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { id: true, delta: true, createdAt: true },
+    select: { id: true, delta: true, createdAt: true, kind: true },
   });
   return computePracticeWallet(rows, debits);
 }

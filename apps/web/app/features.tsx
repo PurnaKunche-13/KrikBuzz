@@ -5,13 +5,25 @@ import { MatchSummary } from './match-summary';
 import { io } from 'socket.io-client';
 import type { Score, MatchView, User, BallEvent } from '@krikbuzz/contracts';
 import { API, request as api } from './http';
+import {
+  PollComposer,
+  PollCard,
+  DreamComposer,
+  QuizPlayer,
+  type PollStats,
+} from './community-widgets';
+import type { PracticeWallet } from './practice-history';
 type Item = {
   id: string;
   kind: string;
   ownerId: string;
   ownerName: string;
   moderationStatus?: 'APPROVED' | 'PENDING' | 'REJECTED';
-  body: { title: string; detail: string };
+  body: { title: string; detail: string; teamName?: string; competition?: string };
+  pollStats?: PollStats;
+  memberCount?: number;
+  capacity?: number;
+  wallet?: PracticeWallet;
   createdAt: string;
 };
 type Count = { kind: string; value: string; _count: number };
@@ -73,10 +85,16 @@ export function Community({
   token,
   user,
   initial = 'post',
+  wallet,
+  onWallet,
+  onWalletRefresh,
 }: {
   token: string;
   user: User | null;
   initial?: string;
+  wallet?: PracticeWallet | null;
+  onWallet?: (wallet: PracticeWallet) => void;
+  onWalletRefresh?: () => void;
 }) {
   const [kind, setKind] = useState(initial),
     [items, setItems] = useState<Item[]>([]),
@@ -92,7 +110,10 @@ export function Community({
     [code, setCode] = useState(''),
     [comments, setComments] = useState<{ item: Item; rows: Item[] } | null>(null),
     [comment, setComment] = useState(''),
-    [counts, setCounts] = useState<Record<string, Count[]>>({});
+    [counts, setCounts] = useState<Record<string, Count[]>>({}),
+    [memberships, setMemberships] = useState<string[]>([]),
+    [pollSelections, setPollSelections] = useState<Record<string, string[]>>({});
+  const clubRequest = useRef('');
   const { message, setMessage, loading, run, failed } = useAction();
   const scope = [kind, token, parent, search].join('|');
   const currentScope = useRef(scope);
@@ -116,7 +137,7 @@ export function Community({
         '?kind=' +
         kind +
         (kind === 'chat' ? '&parent=' + encodeURIComponent(parent) : '');
-      const [data, review] = await Promise.all([
+      const [data, review, joined] = await Promise.all([
         api<Item[]>(
           '/community/' +
             (privateKind ? 'mine' : 'items') +
@@ -127,12 +148,25 @@ export function Community({
         token
           ? api<Item[]>('/community/pending' + suffix, token).catch(() => [])
           : Promise.resolve([]),
+        kind === 'club' && token
+          ? api<string[]>('/community/memberships', token)
+          : Promise.resolve([]),
       ]);
+      const own =
+        kind === 'poll' && token && data.length
+          ? await api<Record<string, string[]>>(
+              '/community/poll-selections?ids=' +
+                encodeURIComponent(data.map((item) => item.id).join(',')),
+              token,
+            )
+          : {};
       if (!current()) return;
       setItems(data);
       setPending(review);
+      setMemberships(joined);
+      setPollSelections(own);
       setLoadError('');
-      if (['poll', 'post', 'short', 'debate', 'following'].includes(kind)) {
+      if (['post', 'short', 'debate', 'following'].includes(kind)) {
         const entries = await Promise.all(
           data
             .slice(0, 15)
@@ -158,11 +192,15 @@ export function Community({
     setItems([]);
     setPending([]);
     setCounts({});
+    setPollSelections({});
     setLoadError('');
     setInitialLoading(true);
     setComments(null);
     void refresh();
-    const t = setInterval(refresh, kind === 'chat' ? 4000 : 12000);
+    const t = setInterval(
+      refresh,
+      kind === 'chat' ? 3000 : ['club', 'local', 'poll'].includes(kind) ? 4000 : 12000,
+    );
     return () => {
       clearInterval(t);
       requestNumber.current++;
@@ -190,25 +228,103 @@ export function Community({
     setDetail('');
     setMessage('');
   }
-  async function create(e: FormEvent) {
-    e.preventDefault();
+  async function save(data: object) {
+    let successful = false;
     await run(async () => {
+      if (kind === 'club' && !clubRequest.current)
+        clubRequest.current = crypto.randomUUID();
       const item = await api<Item>('/community/items', token, 'POST', {
         kind,
-        title,
-        detail,
+        ...data,
+        ...(kind === 'club' ? { requestId: clubRequest.current } : {}),
         ...(kind === 'chat' ? { parentId: parent } : {}),
       });
+      if (item.wallet) {
+        onWallet?.(item.wallet);
+        onWalletRefresh?.();
+      }
+      if (kind === 'club') clubRequest.current = '';
+      successful = true;
       if (currentScope.current !== scope) return;
       setTitle('');
       setDetail('');
       await refresh();
       setMessage(
-        item.moderationStatus === 'PENDING'
-          ? 'Saved privately. Your submission will appear after moderation review.'
-          : 'Published successfully',
+        kind === 'club' ? 'Club created · 150 points spent' : 'Published successfully',
       );
     });
+    if (!successful) throw new Error('Unable to publish');
+  }
+  async function create(e: FormEvent) {
+    e.preventDefault();
+    if (
+      kind === 'club' &&
+      !window.confirm(
+        'Create this club for 150 practice points? The fee is not refundable.',
+      )
+    )
+      return;
+    await save({ title, detail }).catch(() => {});
+  }
+  function ownedActions(item: Item) {
+    if (user?.id !== item.ownerId) return null;
+    return (
+      <div className="feature-tabs">
+        {item.moderationStatus === 'PENDING' && (
+          <button
+            className="primary"
+            disabled={loading}
+            onClick={() => {
+              if (
+                item.kind === 'club' &&
+                !window.confirm('Publish club for 150 practice points?')
+              )
+                return;
+              void run(async () => {
+                const updated = await api<Item>(
+                  '/community/items/' + item.id + '/publish',
+                  token,
+                  'PUT',
+                );
+                if (updated.wallet) {
+                  onWallet?.(updated.wallet);
+                  onWalletRefresh?.();
+                }
+                await refresh();
+                if (comments && item.kind === 'comment')
+                  await viewComments(comments.item);
+                setMessage('Published successfully');
+              });
+            }}
+          >
+            {item.kind === 'club' ? 'Publish club · 150 pts' : 'Publish now'}
+          </button>
+        )}
+        <button
+          className="secondary"
+          disabled={loading}
+          onClick={() => {
+            if (
+              !window.confirm(
+                item.kind === 'club'
+                  ? 'Delete this club and its chat? The creation fee is not refundable.'
+                  : 'Delete this entry?',
+              )
+            )
+              return;
+            void run(async () => {
+              await api('/community/items/' + item.id, token, 'DELETE');
+              await refresh();
+              if (comments && item.kind === 'comment') await viewComments(comments.item);
+              else if (comments?.item.id === item.id) setComments(null);
+              setMessage('Deleted');
+            });
+          }}
+        >
+          Delete
+        </button>
+      </div>
+    );
   }
   async function act(action: string, target: string, value: string) {
     await run(async () => {
@@ -298,7 +414,20 @@ export function Community({
             </button>
           </form>
         )}
-        {user && kind !== 'following' && (
+        {user && kind === 'poll' && (
+          <PollComposer key={token} onCreate={save} loading={loading} />
+        )}
+        {user && kind === 'dream' && (
+          <DreamComposer key={token} onCreate={save} loading={loading} />
+        )}
+        {kind === 'club' && (
+          <p className="muted">
+            150 practice points to create a club · 20 members including the creator · Free
+            to join if space is available
+            {wallet ? ' · ' + wallet.available + ' pts available' : ''}
+          </p>
+        )}
+        {user && !['following', 'poll', 'dream'].includes(kind) && (
           <form onSubmit={create}>
             <label>
               {labels[kind]?.[0] || 'Title'}
@@ -326,8 +455,17 @@ export function Community({
                 />
               )}
             </label>
-            <button className="primary" disabled={loading}>
-              {kind === 'chat' ? 'Send message' : kind === 'dream' ? 'Save XI' : 'Create'}
+            <button
+              className="primary"
+              disabled={
+                loading || (kind === 'club' && !!wallet && wallet.available < 150)
+              }
+            >
+              {kind === 'chat'
+                ? 'Send message'
+                : kind === 'club'
+                  ? 'Create club · 150 pts'
+                  : 'Create'}
             </button>
           </form>
         )}
@@ -358,8 +496,9 @@ export function Community({
               <small>
                 {item.moderationStatus === 'REJECTED'
                   ? 'Not approved'
-                  : 'Awaiting review · only visible to you'}
+                  : 'Previously saved privately · publish now'}
               </small>
+              {ownedActions(item)}
             </div>
           ))}
         </section>
@@ -389,24 +528,13 @@ export function Community({
               ))}
             </div>
           ) : kind === 'poll' ? (
-            <div className="feature-tabs">
-              {item.body.detail
-                .split('|')
-                .map((x) => x.trim())
-                .filter(Boolean)
-                .map((x) => (
-                  <button
-                    key={x}
-                    className="secondary"
-                    disabled={!user || loading}
-                    onClick={() => void act('vote', item.id, x)}
-                  >
-                    {x} ·{' '}
-                    {counts[item.id]?.find((c) => c.kind === 'vote' && c.value === x)
-                      ?._count || 0}
-                  </button>
-                ))}
-            </div>
+            <PollCard
+              id={item.id}
+              token={token}
+              stats={item.pollStats}
+              selected={pollSelections[item.id] ?? []}
+              onRefresh={refresh}
+            />
           ) : (
             <p className="muted">{item.body.detail}</p>
           )}
@@ -431,28 +559,79 @@ export function Community({
               </button>
             </div>
           )}
-          {kind === 'club' && (
-            <div className="feature-tabs">
-              <button
-                className="secondary"
-                disabled={!user}
-                onClick={() => void act('join', item.id, 'join')}
-              >
-                Join club
-              </button>
-              <button
-                className="secondary"
-                disabled={!user}
-                onClick={() => {
-                  setParent(item.id);
-                  setRoomName(item.body.title);
-                  change('chat');
-                }}
-              >
-                Club chat
-              </button>
-            </div>
+          {kind === 'club' &&
+            (() => {
+              const member = user?.id === item.ownerId || memberships.includes(item.id);
+              const size = item.memberCount ?? 1;
+              const capacity = item.capacity ?? 20;
+              return (
+                <>
+                  <div className="club-members">
+                    <b>
+                      {size}/{capacity} members
+                    </b>
+                    <span className="muted">
+                      {size >= capacity
+                        ? 'Club full'
+                        : capacity - size + ' places available'}
+                    </span>
+                  </div>
+                  <div className="meter">
+                    <div
+                      style={{ width: Math.min(100, (size / capacity) * 100) + '%' }}
+                    />
+                  </div>
+                  <div className="feature-tabs">
+                    {!member && (
+                      <button
+                        className="primary"
+                        disabled={!user || loading || size >= capacity}
+                        onClick={() => void act('join', item.id, 'join')}
+                      >
+                        {size >= capacity ? 'Club full' : 'Join club'}
+                      </button>
+                    )}
+                    {member && (
+                      <button
+                        className="primary"
+                        onClick={() => {
+                          setParent(item.id);
+                          setRoomName(item.body.title);
+                          change('chat');
+                        }}
+                      >
+                        Club chat
+                      </button>
+                    )}
+                    {member && user?.id !== item.ownerId && (
+                      <button
+                        className="secondary"
+                        disabled={loading}
+                        onClick={() =>
+                          void run(async () => {
+                            await api(
+                              '/community/clubs/' + item.id + '/membership',
+                              token,
+                              'DELETE',
+                            );
+                            await refresh();
+                            setMessage('Left club');
+                          })
+                        }
+                      >
+                        Leave club
+                      </button>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+          {kind === 'dream' && item.body.teamName && (
+            <p className="muted">
+              {item.body.teamName} · {item.body.competition}
+            </p>
           )}
+          {ownedActions(item)}
           {kind === 'room' && (
             <button
               className="secondary"
@@ -484,14 +663,15 @@ export function Community({
             </button>
           </div>
           {comments.rows.map((c) => (
-            <p className="listrow" key={c.id}>
+            <div className="listrow" key={c.id}>
               {c.ownerName}: {c.body.title}
               {c.moderationStatus === 'PENDING'
                 ? ' · Awaiting review'
                 : c.moderationStatus === 'REJECTED'
                   ? ' · Not approved'
                   : ''}
-            </p>
+              {ownedActions(c)}
+            </div>
           ))}
           {user && (
             <form
@@ -540,7 +720,6 @@ export function FanZone({
 }) {
   const [tab, setTab] = useState('Stadium'),
     [counts, setCounts] = useState<Count[]>([]),
-    [quiz, setQuiz] = useState<any>(null),
     [trophies, setTrophies] = useState<any[]>([]),
     [scenario, setScenario] = useState({ runs: 12, balls: 6, target: 50, scored: 30 }),
     [stand, setStand] = useState('Home');
@@ -556,10 +735,6 @@ export function FanZone({
     return () => clearInterval(t);
   }, [match?.id]);
   useEffect(() => {
-    if (tab === 'Quiz')
-      void api('/community/quiz')
-        .then(setQuiz)
-        .catch((e) => setMessage(String(e)));
     if (tab === 'Trophies' && token)
       void api<any[]>('/community/trophies', token)
         .then(setTrophies)
@@ -662,59 +837,9 @@ export function FanZone({
         <Community key="poll" token={token} user={user} initial="poll" />
       )}
       {tab === 'Dream XI' && (
-        <>
-          {score?.lineup?.length ? (
-            <section className="panel inner">
-              <h2>Available players from this fixture</h2>
-              <div className="team-grid">
-                {score.lineup.map((p) => (
-                  <div key={p.id} className="listrow">
-                    {p.name}
-                    <small>{p.team}</small>
-                  </div>
-                ))}
-              </div>
-              <p className="muted">Use these real player names in your Dream XI below.</p>
-            </section>
-          ) : null}
-          <Community key="dream" token={token} user={user} initial="dream" />
-        </>
+        <Community key="dream" token={token} user={user} initial="dream" />
       )}
-      {tab === 'Quiz' && (
-        <section className="panel inner">
-          <h2>Daily cricket quiz</h2>
-          {quiz && (
-            <>
-              <p>{quiz.q}</p>
-              <div className="feature-tabs">
-                {quiz.options.map((o: string) => (
-                  <button
-                    key={o}
-                    className="secondary"
-                    disabled={!user || loading}
-                    onClick={() =>
-                      void run(async () => {
-                        const r = await api('/community/action', token, 'POST', {
-                          kind: 'quiz',
-                          target: quiz.day,
-                          value: o,
-                        });
-                        setMessage(
-                          r.value === 'correct'
-                            ? 'Correct answer!'
-                            : 'Incorrect answer. Try tomorrow.',
-                        );
-                      })
-                    }
-                  >
-                    {o}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </section>
-      )}
+      {tab === 'Quiz' && <QuizPlayer token={token} />}
       {tab === 'Trophies' && (
         <section className="panel inner">
           <h2>Digital trophy cabinet</h2>
@@ -1864,31 +1989,33 @@ export function AdminExpansion({
             </div>
             <div className="feature-tabs">
               {c.moderationStatus === 'PENDING' &&
-                (['APPROVED', 'REJECTED'] as const).map((status) => (
-                  <button
-                    key={status}
-                    className={status === 'APPROVED' ? 'primary' : 'secondary'}
-                    disabled={loading}
-                    onClick={() =>
-                      void run(async () => {
-                        await api(
-                          '/admin/community/' + c.id + '/moderation',
-                          token,
-                          'PUT',
-                          { status },
-                        );
-                        await load();
-                        setMessage(
-                          status === 'APPROVED'
-                            ? 'Content published.'
-                            : 'Content rejected.',
-                        );
-                      })
-                    }
-                  >
-                    {status === 'APPROVED' ? 'Approve' : 'Reject'}
-                  </button>
-                ))}
+                (['APPROVED', 'REJECTED'] as const)
+                  .filter((status) => c.kind !== 'club' || status === 'REJECTED')
+                  .map((status) => (
+                    <button
+                      key={status}
+                      className={status === 'APPROVED' ? 'primary' : 'secondary'}
+                      disabled={loading}
+                      onClick={() =>
+                        void run(async () => {
+                          await api(
+                            '/admin/community/' + c.id + '/moderation',
+                            token,
+                            'PUT',
+                            { status },
+                          );
+                          await load();
+                          setMessage(
+                            status === 'APPROVED'
+                              ? 'Content published.'
+                              : 'Content rejected.',
+                          );
+                        })
+                      }
+                    >
+                      {status === 'APPROVED' ? 'Approve' : 'Reject'}
+                    </button>
+                  ))}
               <button
                 className="secondary"
                 disabled={loading}

@@ -2,6 +2,7 @@
 export type PracticeWallet = {
   available: number;
   redeemed: number;
+  clubSpent?: number;
   correctionOffset: number;
   earned: number;
   deducted: number;
@@ -97,6 +98,10 @@ export function PracticeWalletPanel({
             <div>
               <small>REDEEMED</small>
               <strong>{wallet.redeemed.toLocaleString()}</strong>
+            </div>
+            <div>
+              <small>CLUB CREATION</small>
+              <strong>{(wallet.clubSpent ?? 0).toLocaleString()}</strong>
             </div>
             <div>
               <small>ACCURACY</small>

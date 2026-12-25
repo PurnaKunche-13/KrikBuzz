@@ -1,4 +1,4 @@
-import { checkBasicContent, moderateCommunity } from './community-moderation';
+import { checkBasicContent } from './community-moderation';
 import { answerMatch, fixtureAnswer } from './analyst';
 import {
   Controller,
@@ -13,12 +13,28 @@ import {
   NotFoundException,
   Put,
   ConflictException,
+  Delete,
+  Param,
 } from '@nestjs/common';
-import { Db } from './db';
+import { Db, lockUser } from './db';
+import type { Prisma } from '@prisma/client';
+import { createHash } from 'node:crypto';
+import { readPracticeWallet } from './practice-wallet';
+import {
+  CLUB_COST,
+  CLUB_CAPACITY,
+  choicesSchema,
+  decodeVote,
+  lockItem,
+  removeItem,
+  lockQuiz,
+  dreamRosters,
+  validateDream,
+} from './community-games';
 import { matchSource } from './data-mode';
 import { LiveService } from './live';
 import { AuthGuard, AuthRequest } from './auth';
-import { parse, uniqueError, passwordHash, verifyPassword } from './security';
+import { parse, passwordHash, verifyPassword } from './security';
 import { z } from 'zod';
 import type { Score } from '@krikbuzz/contracts';
 const kinds = [
@@ -34,40 +50,6 @@ const kinds = [
   'comment',
 ] as const;
 const text = z.string().trim().min(1).max(2000);
-const quiz = [
-  {
-    q: 'How many legal deliveries are in an over?',
-    options: ['4', '6', '8'],
-    answer: '6',
-  },
-  {
-    q: 'How many players are in a cricket XI?',
-    options: ['9', '11', '12'],
-    answer: '11',
-  },
-  {
-    q: 'What is a score of zero called?',
-    options: ['Duck', 'Eagle', 'Birdie'],
-    answer: 'Duck',
-  },
-  {
-    q: 'How many runs for a boundary without bouncing?',
-    options: ['4', '5', '6'],
-    answer: '6',
-  },
-  {
-    q: 'Which player delivers the ball?',
-    options: ['Bowler', 'Keeper', 'Umpire'],
-    answer: 'Bowler',
-  },
-  {
-    q: 'What does LBW stand for?',
-    options: ['Leg before wicket', 'Long boundary win', 'Last ball wicket'],
-    answer: 'Leg before wicket',
-  },
-];
-const today = () => new Date().toISOString().slice(0, 10);
-const daily = () => quiz[Math.floor(Date.now() / 86400000) % quiz.length];
 function publicItem(item: any) {
   if (item.kind === 'room')
     return { ...item, body: { title: item.body.title, detail: '' } };
@@ -79,8 +61,12 @@ export class CommunityController {
     private db: Db,
     private live: LiveService,
   ) {}
-  private async canEnter(userId: string, roomId: string) {
-    const room = await this.db.communityItem.findUnique({ where: { id: roomId } });
+  private async canEnter(
+    userId: string,
+    roomId: string,
+    tx: Pick<Prisma.TransactionClient, 'communityItem' | 'fanAction'> = this.db,
+  ) {
+    const room = await tx.communityItem.findUnique({ where: { id: roomId } });
     if (
       !room ||
       room.moderationStatus !== 'APPROVED' ||
@@ -89,16 +75,62 @@ export class CommunityController {
       throw new NotFoundException('Room or club not found');
     if (
       room.ownerId !== userId &&
-      !(await this.db.fanAction.findUnique({
+      !(await tx.fanAction.findUnique({
         where: { userId_kind_target: { userId, kind: 'join', target: roomId } },
       }))
     )
       throw new ForbiddenException('Join the room or club first');
     return room;
   }
-  @Get('quiz') quiz() {
-    const { q, options } = daily();
-    return { day: today(), q, options };
+  @Get('quiz') async quiz() {
+    const q = await this.db.quizQuestion.findFirst({
+      where: { active: true, deletedAt: null },
+      select: { id: true, q: true, options: true },
+    });
+    return q ?? { id: null, q: '', options: [] };
+  }
+  @Get('quiz/mine') @UseGuards(AuthGuard) async quizMine(
+    @Req() req: AuthRequest,
+    @Query('id') id: string,
+  ) {
+    const result = await this.db.fanAction.findUnique({
+      where: { userId_kind_target: { userId: req.user.id, kind: 'quiz', target: id } },
+    });
+    return { result: result?.value ?? null };
+  }
+  @Get('rosters') rosters() {
+    return dreamRosters(this.db);
+  }
+  @Get('memberships') @UseGuards(AuthGuard) async memberships(@Req() req: AuthRequest) {
+    const rows = await this.db.fanAction.findMany({
+      where: { userId: req.user.id, kind: 'join' },
+      select: { target: true },
+    });
+    return rows.map((r) => r.target);
+  }
+  private async clubCount(
+    tx: Pick<Prisma.TransactionClient, 'fanAction'>,
+    item: { id: string; ownerId: string },
+  ) {
+    return (
+      1 +
+      (await tx.fanAction.count({
+        where: { kind: 'join', target: item.id, userId: { not: item.ownerId } },
+      }))
+    );
+  }
+  private async chargeClub(tx: Prisma.TransactionClient, userId: string, id: string) {
+    const { wallet } = await readPracticeWallet(tx, userId);
+    if (wallet.available < CLUB_COST)
+      throw new BadRequestException('Creating a fan club requires 150 practice points');
+    await tx.ledger.create({
+      data: {
+        userId,
+        reference: 'club:' + id,
+        kind: 'PRACTICE_CLUB_CREATION',
+        delta: -CLUB_COST,
+      },
+    });
   }
   @Get('items') async items(
     @Query('kind') kind: string,
@@ -126,9 +158,70 @@ export class CommunityController {
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
-    return rows.filter(
+    const filtered = rows.filter(
       (r) =>
         !search || JSON.stringify(r.body).toLowerCase().includes(search.toLowerCase()),
+    );
+    if (kind === 'club') {
+      const joined = await this.db.fanAction.findMany({
+        where: { kind: 'join', target: { in: filtered.map((x) => x.id) } },
+        select: { target: true, userId: true },
+      });
+      const members = new Map<string, Set<string>>();
+      for (const j of joined) {
+        if (!members.has(j.target)) members.set(j.target, new Set());
+        members.get(j.target)!.add(j.userId);
+      }
+      return filtered.map((item) => {
+        const set = members.get(item.id) ?? new Set<string>();
+        set.add(item.ownerId);
+        return { ...item, memberCount: set.size, capacity: CLUB_CAPACITY };
+      });
+    }
+    if (kind === 'poll') {
+      const grouped = await this.db.fanAction.groupBy({
+        by: ['target', 'value'],
+        where: { kind: 'vote', target: { in: filtered.map((item) => item.id) } },
+        _count: true,
+      });
+      const byPoll = new Map<string, { value: string; _count: number }[]>();
+      for (const row of grouped) {
+        if (!byPoll.has(row.target)) byPoll.set(row.target, []);
+        byPoll.get(row.target)!.push(row);
+      }
+      return filtered.map((item) => ({
+        ...item,
+        pollStats: this.pollStats(item.body, byPoll.get(item.id) ?? []),
+      }));
+    }
+    return filtered;
+  }
+  @Get('poll-selections') @UseGuards(AuthGuard) async pollSelections(
+    @Req() req: AuthRequest,
+    @Query('ids') ids: string,
+  ) {
+    const targets = parse(
+      z.array(z.string().max(100)).max(100),
+      String(ids || '')
+        .split(',')
+        .filter(Boolean),
+    );
+    const [items, rows] = await Promise.all([
+      this.db.communityItem.findMany({
+        where: { id: { in: targets }, kind: 'poll', moderationStatus: 'APPROVED' },
+        select: { id: true, body: true },
+      }),
+      this.db.fanAction.findMany({
+        where: { userId: req.user.id, kind: 'vote', target: { in: targets } },
+        select: { target: true, value: true },
+      }),
+    ]);
+    const values = new Map(rows.map((r) => [r.target, r.value]));
+    return Object.fromEntries(
+      items.map((item) => [
+        item.id,
+        decodeVote(values.get(item.id) ?? '', this.pollOptions(item.body).options),
+      ]),
     );
   }
   @Get('mine') @UseGuards(AuthGuard) async mine(
@@ -223,18 +316,34 @@ export class CommunityController {
         title: text,
         detail: z.string().trim().max(2000).default(''),
         parentId: z.string().max(100).optional(),
+        options: choicesSchema.optional(),
+        allowMultiple: z.boolean().optional(),
+        rosterId: z.string().max(100).optional(),
+        players: z.array(z.string().max(100)).max(11).optional(),
+        requestId: z.string().uuid().optional(),
       }),
       body,
     );
+    let extra: Record<string, any> = {};
     if (p.kind === 'dream') {
-      const names = p.detail
-        .split(',')
-        .map((x) => x.trim())
-        .filter(Boolean);
-      if (names.length !== 11 || new Set(names.map((n) => n.toLowerCase())).size !== 11)
-        throw new BadRequestException(
-          'Enter exactly eleven distinct players separated by commas',
-        );
+      if (!p.rosterId || !p.players)
+        throw new BadRequestException('Select a verified team roster and eleven players');
+      extra = await validateDream(this.db, p.rosterId, p.players);
+    }
+    if (p.kind === 'poll') {
+      const options = parse(
+        choicesSchema,
+        p.options ??
+          p.detail
+            .split('|')
+            .map((x) => x.trim())
+            .filter(Boolean),
+      );
+      extra = {
+        options,
+        allowMultiple: p.allowMultiple === true,
+        detail: options.join(' | '),
+      };
     }
     if (p.kind === 'short') {
       try {
@@ -245,16 +354,6 @@ export class CommunityController {
         throw new BadRequestException('Use a direct HTTPS MP4, WebM or Ogg video URL');
       }
     }
-    if (
-      p.kind === 'poll' &&
-      new Set(
-        p.detail
-          .split('|')
-          .map((x) => x.trim())
-          .filter(Boolean),
-      ).size < 2
-    )
-      throw new BadRequestException('Enter at least two choices separated by |');
     if (p.kind === 'room' && (p.detail.length < 8 || p.detail.length > 128))
       throw new BadRequestException('Room invitation code needs 8–128 characters');
     if (p.kind === 'chat' && p.parentId && p.parentId !== 'global')
@@ -271,31 +370,213 @@ export class CommunityController {
       )
         throw new NotFoundException();
     }
-    let moderationStatus: 'APPROVED' | 'PENDING' = 'APPROVED';
-    if (p.kind === 'room') checkBasicContent(p.title);
-    else if (p.kind !== 'dream')
-      moderationStatus = await moderateCommunity(p.title + ' ' + p.detail);
-    const item = await this.db.communityItem.create({
-      data: {
-        kind: p.kind,
-        moderationStatus,
-        ownerId: req.user.id,
-        ownerName: req.user.name,
-        parentId:
-          p.kind === 'chat'
-            ? p.parentId || 'global'
-            : p.kind === 'comment'
-              ? p.parentId
-              : null,
-        body: {
-          title: p.title,
-          detail: p.kind === 'room' ? passwordHash(p.detail) : p.detail,
-        },
+    checkBasicContent(
+      p.title + (p.kind === 'room' ? '' : ' ' + (extra.detail ?? p.detail)),
+    );
+    const createData = {
+      kind: p.kind,
+      moderationStatus: 'APPROVED',
+      ownerId: req.user.id,
+      ownerName: req.user.name,
+      parentId:
+        p.kind === 'chat'
+          ? p.parentId || 'global'
+          : p.kind === 'comment'
+            ? p.parentId
+            : null,
+      body: {
+        title: p.title,
+        detail: p.kind === 'room' ? passwordHash(p.detail) : p.detail,
+        ...extra,
       },
-    });
-    if (p.kind === 'chat' && moderationStatus === 'APPROVED')
+    };
+    if (p.kind === 'club') {
+      if (!p.requestId)
+        throw new BadRequestException('Refresh the page before creating a club');
+      const id =
+        'club-' +
+        createHash('sha256')
+          .update(req.user.id + ':' + p.requestId)
+          .digest('hex')
+          .slice(0, 40);
+      return this.db.$transaction(async (tx) => {
+        await lockUser(tx, req.user.id);
+        const prior = await tx.communityItem.findUnique({ where: { id } });
+        if (prior)
+          return { ...prior, wallet: (await readPracticeWallet(tx, req.user.id)).wallet };
+        if (await tx.ledger.findUnique({ where: { reference: 'club:' + id } }))
+          throw new ConflictException('This creation was already completed');
+        await this.chargeClub(tx, req.user.id, id);
+        const item = await tx.communityItem.create({ data: { ...createData, id } });
+        return { ...item, wallet: (await readPracticeWallet(tx, req.user.id)).wallet };
+      });
+    }
+    const item =
+      p.kind === 'chat' && p.parentId && p.parentId !== 'global'
+        ? await this.db.$transaction(async (tx) => {
+            await lockItem(tx, p.parentId!);
+            await this.canEnter(req.user.id, p.parentId!, tx);
+            return tx.communityItem.create({ data: createData });
+          })
+        : await this.db.communityItem.create({ data: createData });
+    if (p.kind === 'chat')
       await this.live.publishChat(p.parentId || 'global').catch(() => {});
     return publicItem(item);
+  }
+  @Put('items/:id/publish') @UseGuards(AuthGuard) async publish(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+  ) {
+    return this.db.$transaction(async (tx) => {
+      await lockUser(tx, req.user.id);
+      const initial = await tx.communityItem.findUnique({ where: { id } });
+      if (!initial || initial.ownerId !== req.user.id) throw new NotFoundException();
+      if (
+        ['chat', 'comment'].includes(initial.kind) &&
+        initial.parentId &&
+        initial.parentId !== 'global'
+      )
+        await lockItem(tx, initial.parentId);
+      await lockItem(tx, id);
+      const item = await tx.communityItem.findUnique({ where: { id } });
+      if (!item || item.ownerId !== req.user.id) throw new NotFoundException();
+      if (item.moderationStatus !== 'PENDING')
+        throw new ConflictException('Only pending entries can be published');
+      const body = item.body as any;
+      checkBasicContent(body.title + ' ' + body.detail);
+      if (item.kind === 'club') await this.chargeClub(tx, req.user.id, id);
+      if (item.kind === 'chat' && item.parentId && item.parentId !== 'global')
+        await this.canEnter(req.user.id, item.parentId, tx);
+      if (item.kind === 'comment') {
+        const parent = await tx.communityItem.findUnique({
+          where: { id: item.parentId || '' },
+        });
+        if (!parent || parent.moderationStatus !== 'APPROVED')
+          throw new NotFoundException('Original post is unavailable');
+      }
+      const published = await tx.communityItem.update({
+        where: { id },
+        data: { moderationStatus: 'APPROVED' },
+      });
+      return item.kind === 'club'
+        ? { ...published, wallet: (await readPracticeWallet(tx, req.user.id)).wallet }
+        : published;
+    });
+  }
+  @Delete('items/:id') @UseGuards(AuthGuard) async delete(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+  ) {
+    return this.db.$transaction(async (tx) => {
+      await lockItem(tx, id);
+      const item = await tx.communityItem.findUnique({ where: { id } });
+      if (!item || item.ownerId !== req.user.id) throw new NotFoundException();
+      await removeItem(tx, id);
+      return { ok: true };
+    });
+  }
+  @Delete('clubs/:id/membership') @UseGuards(AuthGuard) async leave(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+  ) {
+    return this.db.$transaction(async (tx) => {
+      await lockItem(tx, id);
+      const club = await tx.communityItem.findUnique({ where: { id } });
+      if (!club || club.kind !== 'club') throw new NotFoundException();
+      if (club.ownerId === req.user.id)
+        throw new BadRequestException('Club owners can delete their club instead');
+      await tx.fanAction.deleteMany({
+        where: { kind: 'join', target: id, userId: req.user.id },
+      });
+      return { ok: true };
+    });
+  }
+  private async poll(tx: Pick<Prisma.TransactionClient, 'communityItem'>, id: string) {
+    const item = await tx.communityItem.findUnique({ where: { id } });
+    if (!item || item.kind !== 'poll' || item.moderationStatus !== 'APPROVED')
+      throw new NotFoundException();
+    return this.pollOptions(item.body);
+  }
+  private pollOptions(raw: unknown) {
+    const body = raw as any;
+    // Preserve existing pipe-separated polls, including older polls with more than ten options.
+    const options: string[] = Array.isArray(body.options)
+      ? body.options
+      : [
+          ...new Set<string>(
+            String(body.detail || '')
+              .split('|')
+              .map((x: string) => x.trim())
+              .filter(Boolean),
+          ),
+        ];
+    return { options, allowMultiple: body.allowMultiple === true };
+  }
+  private pollStats(body: unknown, rows: { value: string; _count: number }[]) {
+    const { options, allowMultiple } = this.pollOptions(body);
+    const counts = new Map<string, number>();
+    let voterCount = 0;
+    for (const row of rows) {
+      const selections = decodeVote(row.value, options);
+      if (selections.length) voterCount += row._count;
+      for (const label of selections)
+        counts.set(label, (counts.get(label) || 0) + row._count);
+    }
+    return {
+      allowMultiple,
+      voterCount,
+      options: options.map((label) => ({ label, count: counts.get(label) || 0 })),
+    };
+  }
+  @Get('polls/:id/votes') async votes(@Param('id') id: string) {
+    const config = await this.poll(this.db, id);
+    const rows = await this.db.fanAction.findMany({
+      where: { kind: 'vote', target: id },
+      select: { value: true },
+    });
+    return this.pollStats(
+      config,
+      rows.map((r) => ({ ...r, _count: 1 })),
+    );
+  }
+  @Get('polls/:id/mine') @UseGuards(AuthGuard) async ownVote(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+  ) {
+    const { options } = await this.poll(this.db, id);
+    const row = await this.db.fanAction.findUnique({
+      where: { userId_kind_target: { userId: req.user.id, kind: 'vote', target: id } },
+    });
+    return { selected: row ? decodeVote(row.value, options) : [] };
+  }
+  @Put('polls/:id/vote') @UseGuards(AuthGuard) async vote(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const { choices } = parse(
+      z.object({ choices: z.array(z.string().max(128)).max(10) }),
+      body,
+    );
+    return this.db.$transaction(async (tx) => {
+      await lockItem(tx, id);
+      const { options, allowMultiple } = await this.poll(tx, id);
+      if (
+        new Set(choices).size !== choices.length ||
+        (!allowMultiple && choices.length > 1) ||
+        choices.some((c) => !options.includes(c))
+      )
+        throw new BadRequestException('Invalid poll choice');
+      const key = { userId: req.user.id, kind: 'vote', target: id };
+      if (!choices.length) await tx.fanAction.deleteMany({ where: key });
+      else
+        await tx.fanAction.upsert({
+          where: { userId_kind_target: key },
+          create: { ...key, value: 'choices:' + JSON.stringify(choices) },
+          update: { value: 'choices:' + JSON.stringify(choices) },
+        });
+      return { selected: choices };
+    });
   }
   @Post('action') @UseGuards(AuthGuard) async action(
     @Req() req: AuthRequest,
@@ -310,45 +591,59 @@ export class CommunityController {
       body,
     );
     if (p.kind === 'quiz') {
-      if (p.target !== today() || !daily().options.includes(p.value))
-        throw new BadRequestException('Quiz expired or invalid option');
-      try {
-        return await this.db.fanAction.create({
-          data: {
-            userId: req.user.id,
-            kind: p.kind,
-            target: p.target,
-            value: p.value === daily().answer ? 'correct' : 'wrong',
-          },
+      return this.db.$transaction(async (tx) => {
+        await lockQuiz(tx);
+        const q = await tx.quizQuestion.findUnique({ where: { id: p.target } });
+        if (
+          !q ||
+          !q.active ||
+          q.deletedAt ||
+          !Array.isArray(q.options) ||
+          !q.options.includes(p.value)
+        )
+          throw new BadRequestException('Quiz expired or invalid option');
+        const key = { userId: req.user.id, kind: 'quiz', target: p.target };
+        const existing = await tx.fanAction.findUnique({
+          where: { userId_kind_target: key },
         });
-      } catch (e) {
-        uniqueError(e);
-      }
+        if (existing) return existing;
+        return tx.fanAction.create({
+          data: { ...key, value: p.value === q.correctOption ? 'correct' : 'wrong' },
+        });
+      });
     }
-    if (p.kind === 'join' || p.kind === 'vote' || p.kind === 'like') {
-      const item = await this.db.communityItem.findUnique({ where: { id: p.target } });
-      if (!item || item.moderationStatus !== 'APPROVED') throw new NotFoundException();
-      const detail = (item.body as any).detail as string;
-      if (p.kind === 'join') {
-        if (!['room', 'club'].includes(item.kind)) throw new BadRequestException();
-        if (item.kind === 'room' && !verifyPassword(p.value, detail))
+    if (p.kind === 'vote') return this.vote(req, p.target, { choices: [p.value] });
+    if (p.kind === 'join') {
+      return this.db.$transaction(async (tx) => {
+        await lockItem(tx, p.target);
+        const item = await tx.communityItem.findUnique({ where: { id: p.target } });
+        if (
+          !item ||
+          item.moderationStatus !== 'APPROVED' ||
+          !['room', 'club'].includes(item.kind)
+        )
+          throw new NotFoundException();
+        if (item.kind === 'room' && !verifyPassword(p.value, (item.body as any).detail))
           throw new ForbiddenException('Invalid room invitation code');
-        p.value = 'joined';
-      }
+        const key = { userId: req.user.id, kind: 'join', target: p.target };
+        if (
+          item.ownerId === req.user.id ||
+          (await tx.fanAction.findUnique({ where: { userId_kind_target: key } }))
+        )
+          return { value: 'joined' };
+        if (item.kind === 'club' && (await this.clubCount(tx, item)) >= CLUB_CAPACITY)
+          throw new ConflictException('This club is full (20 members)');
+        return tx.fanAction.create({ data: { ...key, value: 'joined' } });
+      });
+    }
+    if (p.kind === 'like') {
+      const item = await this.db.communityItem.findUnique({ where: { id: p.target } });
       if (
-        p.kind === 'vote' &&
-        (item.kind !== 'poll' ||
-          !detail
-            .split('|')
-            .map((x) => x.trim())
-            .includes(p.value))
-      )
-        throw new BadRequestException('Invalid choice');
-      if (
-        p.kind === 'like' &&
+        !item ||
+        item.moderationStatus !== 'APPROVED' ||
         !['post', 'short', 'debate', 'comment'].includes(item.kind)
       )
-        throw new BadRequestException();
+        throw new NotFoundException();
     }
     if (
       p.kind === 'reaction' &&

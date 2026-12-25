@@ -37,7 +37,7 @@ class Health {
         await Promise.all([this.db.$queryRaw`SELECT 1`, this.fast.ping()]);
         return {
           status: 'ok',
-          release: '0.17.0',
+          release: '0.18.0',
           deployment: process.env.KB_SINGLE_SITE === 'true' ? 'combined' : 'api',
         };
       } catch {

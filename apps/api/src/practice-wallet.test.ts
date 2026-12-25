@@ -64,7 +64,10 @@ test('wallet query is account-scoped and ordered by stable first settlement', as
   const db: any = {
     ledger: {
       findMany: async (args: any) => {
-        assert.equal(args.where.kind, 'PRACTICE_REDEMPTION');
+        assert.deepEqual(args.where.kind.in, [
+          'PRACTICE_REDEMPTION',
+          'PRACTICE_CLUB_CREATION',
+        ]);
         assert.equal(args.where.userId, 'u');
         return [];
       },

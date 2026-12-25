@@ -300,3 +300,23 @@ model MatchChat {
   @@index([matchId, createdAt])
   @@index([userId, createdAt])
 }
+
+model QuizQuestion {
+  id String @id @default(cuid())
+  q String
+  options Json
+  correctOption String
+  active Boolean @default(false)
+  createdAt DateTime @default(now())
+  deletedAt DateTime?
+}
+
+model DreamRoster {
+  id String @id @default(cuid())
+  category String
+  competition String
+  teamName String
+  players Json
+  updatedAt DateTime @updatedAt
+  @@unique([category, competition, teamName])
+}

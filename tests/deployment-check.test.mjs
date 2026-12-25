@@ -14,7 +14,7 @@ async function run(healthy, falseLive = false) {
       res.setHeader('content-type', 'text/html');
       return res.end(
         healthy
-          ? '<html data-api="/api" data-release="0.17.0"></html>'
+          ? '<html data-api="/api" data-release="0.18.0"></html>'
           : '<html data-api=""></html>',
       );
     }
@@ -23,7 +23,7 @@ async function run(healthy, falseLive = false) {
       return res.end('Not found');
     }
     if (req.url === '/api/health')
-      return json({ status: 'ok', release: '0.17.0', deployment: 'combined' });
+      return json({ status: 'ok', release: '0.18.0', deployment: 'combined' });
     if (req.url === '/api/cricket-data/status')
       return json({
         mode: 'real',

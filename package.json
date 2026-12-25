@@ -1,6 +1,6 @@
 {
   "name": "krikbuzz-live",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -19,7 +19,9 @@
     "format": "prettier --write \"**/*.{js,jsx,ts,tsx,css,cjs,mjs}\"",
     "format:check": "prettier --check \"**/*.{js,jsx,ts,tsx,css,cjs,mjs}\"",
     "test:contract": "node tests/evaluation-contract.cjs",
-    "test:delivery-ui": "node --import tsx tests/reward-delivery-render.cjs"
+    "test:delivery-ui": "node --import tsx tests/reward-delivery-render.cjs",
+    "test:community-http": "node tests/community-http.cjs",
+    "test:community-ui": "node --import tsx tests/community-render.cjs"
   },
   "engines": {
     "node": ">=22"
