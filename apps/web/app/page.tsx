@@ -1,5 +1,5 @@
 'use client';
-import { rewardImageSrc } from './http';
+import { RewardStore } from './reward-store';
 import { LivePractice } from './live-practice';
 import {
   PracticeHistory,
@@ -35,30 +35,6 @@ import type {
   PlatformUpdate,
 } from '@krikbuzz/contracts';
 
-type Reward = {
-  id: string;
-  name: string;
-  description: string;
-  cost: number;
-  stock: number;
-  active: boolean;
-  category?: string;
-  imageUrl?: string;
-};
-type Order = {
-  id: string;
-  reward: Reward;
-  cost: number;
-  status: string;
-  user?: { name: string };
-};
-type Overview = {
-  users: User[];
-  matches: MatchView[];
-  predictions: number;
-  rewards: Reward[];
-  orders: Order[];
-};
 const outcomes: { key: Outcome; label: string }[] = [
   { key: 'DOT', label: 'Dot' },
   { key: 'ONE', label: '1' },
@@ -117,11 +93,7 @@ export default function Home() {
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const [rankMode, setRankMode] = useState<'prediction' | 'quiz'>('prediction');
-  const [rank, setRank] = useState<User[]>([]),
-    [rewards, setRewards] = useState<Reward[]>([]),
-    [orders, setOrders] = useState<Order[]>([]),
-    [admin, setAdmin] = useState<Overview | null>(null),
-    [editing, setEditing] = useState<Reward | null>(null);
+  const [rank, setRank] = useState<User[]>([]);
   const [platformUpdate, setPlatformUpdate] = useState<PlatformUpdate | null>(null);
   useEffect(() => {
     let active = true;
@@ -262,8 +234,7 @@ export default function Home() {
   const cursor = useRef(0),
     snapshot = useRef<MatchView | null>(null),
     history = useRef<BallEvent[]>([]),
-    lastError = useRef(''),
-    redeemKeys = useRef<Record<string, string>>({});
+    lastError = useRef('');
   const notify = (message: string) => {
     setError('');
     setNotice(message);
@@ -712,7 +683,6 @@ export default function Home() {
     else {
       setProfileError('');
       setUser(null);
-      setOrders([]);
       setAuthTiming(null);
     }
   }, [refresh, token]);
@@ -731,10 +701,6 @@ export default function Home() {
       if (page === 'Leaderboard') {
         setRankMode('prediction');
         setRank(await request<User[]>('/leaderboard'));
-      }
-      if (page === 'Reward store') {
-        setRewards(await request<Reward[]>('/rewards'));
-        if (token) setOrders(await request<Order[]>('/rewards/orders', token));
       }
     } catch (e) {
       setError(err(e));
@@ -779,7 +745,6 @@ export default function Home() {
       .then(() => {
         latestToken.current = '';
         setUser(null);
-        setOrders([]);
         setAuthTiming(null);
         go('Live matches');
       })
@@ -825,7 +790,7 @@ export default function Home() {
           <span>
             Development release
             <br />
-            <small>v0.16.2 · Real cricket</small>
+            <small>v0.17.0 · Real cricket</small>
           </span>
         </div>
       </aside>
@@ -1352,94 +1317,15 @@ export default function Home() {
           </section>
         )}
         {page === 'Reward store' && (
-          <>
-            <div className="section-head">
-              <h2>Redeem cricket rewards</h2>
-              <b className="accent">
-                {user ? (wallet?.available ?? '—') : 'Sign in for balance'}
-                {user && ' practice pts available'}
-              </b>
-            </div>
-            <p className="muted">
-              Use your practice points to redeem rewards. Reward inventory is configured
-              by the administrator; physical fulfillment is manual.
-            </p>
-            <div className="reward-grid">
-              {rewards.map((r) => (
-                <section key={r.id} className="panel inner">
-                  <div className="rewardart">
-                    {rewardImageSrc(r.imageUrl) ? (
-                      <img
-                        src={rewardImageSrc(r.imageUrl)}
-                        alt={r.name}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none';
-                        }}
-                      />
-                    ) : r.name.toLowerCase().includes('jersey') ? (
-                      '♧'
-                    ) : (
-                      '◇'
-                    )}
-                  </div>
-                  <small className="muted">{r.category || 'Cricket'}</small>
-                  <h3>{r.name}</h3>
-                  <p className="muted">{r.description}</p>
-                  <div className="section-head">
-                    <b className="accent">{r.cost} pts</b>
-                    <small>{r.stock} in stock</small>
-                  </div>
-                  <button
-                    className="primary wide"
-                    disabled={
-                      !user || !wallet || wallet.available < r.cost || !r.stock || busy
-                    }
-                    onClick={() =>
-                      void action(async () => {
-                        const key =
-                          redeemKeys.current[r.id] ||
-                          (redeemKeys.current[r.id] = crypto.randomUUID());
-                        const result = await request<{ wallet: PracticeWallet }>(
-                          '/rewards/redeem',
-                          token,
-                          'POST',
-                          {
-                            rewardId: r.id,
-                            requestId: key,
-                          },
-                        );
-                        delete redeemKeys.current[r.id];
-                        onPracticeWallet(result.wallet, Date.now());
-                        onPracticeConfirmed();
-                        await refresh();
-                        await loadPage();
-                        notify('Reward redeemed. Order created.');
-                      })
-                    }
-                  >
-                    Redeem
-                  </button>
-                </section>
-              ))}
-            </div>
-            <section className="panel inner">
-              <h2>My orders</h2>
-              {orders.length ? (
-                orders.map((o) => (
-                  <div className="listrow" key={o.id}>
-                    <b>{o.reward.name}</b>
-                    <span>
-                      {o.cost} pts · {o.status}
-                    </span>
-                  </div>
-                ))
-              ) : (
-                <p className="muted">No orders yet.</p>
-              )}
-            </section>
-          </>
+          <RewardStore
+            key={user?.id || 'guest'}
+            user={user}
+            token={user ? token : ''}
+            wallet={wallet}
+            onWallet={onPracticeWallet}
+            onRefreshWallet={onPracticeConfirmed}
+            onSignIn={() => go('Profile')}
+          />
         )}
         {page === 'Community' && <Community token={token} user={user} />}
         {page === 'Fan zone' && (

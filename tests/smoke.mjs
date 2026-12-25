@@ -96,7 +96,20 @@ try {
     await req(
       '/rewards/redeem',
       'POST',
-      { rewardId: expensive.id, requestId: randomUUID() },
+      {
+        rewardId: expensive.id,
+        requestId: randomUUID(),
+        expectedCost: expensive.cost,
+        delivery: {
+          recipientName: 'Test Fan',
+          mobile: '+91 90000 00000',
+          addressLine1: '12 Example Street',
+          city: 'Example City',
+          state: 'Andhra Pradesh',
+          postalCode: '534001',
+          country: 'India',
+        },
+      },
       token,
       400,
     );

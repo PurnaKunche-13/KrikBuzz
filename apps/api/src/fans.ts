@@ -1,3 +1,9 @@
+import {
+  checkoutSchema,
+  estimatedDeliveryDate,
+  shipmentSchema,
+  shipmentUpdate,
+} from './delivery';
 import { practiceActive, type ObservedDelivery } from './practice-rules';
 import { readPracticeWallet, decoratePractice } from './practice-wallet';
 import { clampedDelta } from './points';
@@ -370,7 +376,10 @@ export class RewardsController {
       orderBy: { cost: 'asc' },
     });
   }
-  @Get('orders') @UseGuards(AuthGuard) orders(@Req() req: AuthRequest) {
+  @Get('orders')
+  @Header('Cache-Control', 'private, no-store')
+  @UseGuards(AuthGuard)
+  orders(@Req() req: AuthRequest) {
     return this.db.redemption.findMany({
       where: { userId: req.user.id },
       include: { reward: true },
@@ -385,18 +394,16 @@ export class RewardsController {
       take: 100,
     });
   }
-  @Post('redeem') @UseGuards(AuthGuard) async redeem(
-    @Req() req: AuthRequest,
-    @Body() body: unknown,
-  ) {
-    const p = parse(
-      z.object({ rewardId: z.string().min(1).max(100), requestId: z.string().uuid() }),
-      body,
-    );
+  @Post('redeem')
+  @Header('Cache-Control', 'private, no-store')
+  @UseGuards(AuthGuard)
+  async redeem(@Req() req: AuthRequest, @Body() body: unknown) {
+    const p = parse(checkoutSchema, body);
     return this.db.$transaction(async (tx) => {
       await lockUser(tx, req.user.id);
       const prior = await tx.redemption.findUnique({
         where: { userId_requestId: { userId: req.user.id, requestId: p.requestId } },
+        include: { reward: true },
       });
       if (prior) {
         if (prior.rewardId !== p.rewardId)
@@ -408,17 +415,28 @@ export class RewardsController {
       if (!reward || !reward.active || reward.id.startsWith('demo-'))
         throw new NotFoundException('Reward unavailable');
       if (reward.stock < 1) throw new ConflictException('Out of stock');
+      if (reward.cost !== p.expectedCost)
+        throw new ConflictException(
+          'Product price changed. Close checkout, refresh the products and confirm again.',
+        );
       const userId = req.user.id;
       const { wallet } = await readPracticeWallet(tx, userId);
       if (wallet.available < reward.cost)
         throw new BadRequestException('Insufficient practice points');
+      const orderedAt = new Date();
       const order = await tx.redemption.create({
         data: {
           userId,
           rewardId: reward.id,
           cost: reward.cost,
           requestId: p.requestId,
+          status: 'ORDER_PLACED',
+          delivery: p.delivery,
+          createdAt: orderedAt,
+          updatedAt: orderedAt,
+          estimatedDeliveryDate: estimatedDeliveryDate(orderedAt),
         },
+        include: { reward: true },
       });
       await tx.reward.update({
         where: { id: reward.id },
@@ -429,7 +447,7 @@ export class RewardsController {
           userId,
           delta: -reward.cost,
           kind: 'PRACTICE_REDEMPTION',
-          createdAt: new Date(),
+          createdAt: orderedAt,
           reference: 'redemption:' + order.id,
         },
       });
@@ -476,7 +494,9 @@ export class PlatformController {
 @Roles('ADMIN')
 export class AdminController {
   constructor(private db: Db) {}
-  @Get('overview') async overview(@Req() req: AuthRequest) {
+  @Get('overview')
+  @Header('Cache-Control', 'private, no-store')
+  async overview(@Req() req: AuthRequest) {
     const [users, matches, predictions, rewards, orders] = await Promise.all([
       this.db.user.findMany({
         select: { ...userSelect, suspended: true },
@@ -802,23 +822,28 @@ export class AdminController {
       return r;
     });
   }
-  @Put('orders/:id') async order(
-    @Param('id') id: string,
-    @Req() req: AuthRequest,
-    @Body() body: unknown,
-  ) {
-    parse(z.object({ status: z.literal('FULFILLED') }), body);
+  @Put('orders/:id')
+  @Header('Cache-Control', 'private, no-store')
+  async order(@Param('id') id: string, @Req() req: AuthRequest, @Body() body: unknown) {
+    const input = parse(shipmentSchema, body);
     return this.db.$transaction(async (tx) => {
-      if (!(await tx.redemption.findUnique({ where: { id } })))
-        throw new NotFoundException();
-      const o = await tx.redemption.update({
+      await tx.$queryRaw`SELECT id FROM "Redemption" WHERE id=${id} FOR UPDATE`;
+      const current = await tx.redemption.findUnique({ where: { id } });
+      if (!current) throw new NotFoundException('Order not found');
+      const data = shipmentUpdate(current, input, new Date());
+      const order = await tx.redemption.update({
         where: { id },
-        data: { status: 'FULFILLED' },
+        data,
+        include: { reward: true, user: { select: { name: true, email: true } } },
       });
       await tx.audit.create({
-        data: { actorId: req.user.id, action: 'FULFILL_ORDER', target: id },
+        data: {
+          actorId: req.user.id,
+          action: 'ORDER_' + input.status,
+          target: id,
+        },
       });
-      return o;
+      return order;
     });
   }
 }

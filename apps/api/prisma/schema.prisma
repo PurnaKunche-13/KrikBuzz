@@ -88,9 +88,22 @@ model Redemption {
   reward Reward @relation(fields:[rewardId], references:[id])
   requestId String
   cost Int
-  status String @default("PENDING")
+  status String @default("ORDER_PLACED")
+  delivery Json?
+  estimatedDeliveryDate DateTime? @db.Date
+  courier String?
+  trackingNumber String?
+  shipmentNote String?
+  deliveryInitiatedAt DateTime?
+  shippedAt DateTime?
+  outForDeliveryAt DateTime?
+  deliveredAt DateTime?
+  updatedAt DateTime?
+  version Int @default(0)
   createdAt DateTime @default(now())
   @@unique([userId,requestId])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
 }
 model Ledger {
   id String @id @default(cuid())

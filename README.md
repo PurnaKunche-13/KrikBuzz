@@ -1,8 +1,10 @@
-# Krikbuzz Live — v0.16.2
+# Krikbuzz Live — v0.17.0
 
 **Existing Render website** — Follow [START-HERE.md](START-HERE.md) for one Docker service. The split-service options below are alternatives.
 
 Original cricket social networking platform based on the 42-feature master brief. This is a development source release.
+
+**v0.17.0:** Delivery checkout for physical rewards, one atomic practice-point debit, estimated delivery date 10 calendar days after the order (India business timezone), a customer tracking timeline, and administrator shipment updates. Back up the database before applying the additive migration. Older order records remain intact; missing addresses and historical dates are not fabricated. See [reward delivery](docs/REWARD-DELIVERY.md).
 
 **v0.16.2:** One practice-point balance for predictions and product redemption. Real matches only in the public interface; the simulator is retained only in an explicitly configured test environment. Community submissions use provider-compatible moderation; unavailable moderation saves posts privately for administrator review. Includes an additive database migration. Back up the database before deployment. Practice points are free promotional rewards, not cash or wagers. The Sportmonks feed still cannot verify pre-delivery timing; the practice game is not a verified timed contest.
 
