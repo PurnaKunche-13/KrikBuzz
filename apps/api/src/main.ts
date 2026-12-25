@@ -22,6 +22,7 @@ import { cricketMode } from './data-mode';
 import { FastScoreService } from './fast-score';
 import { SportmonksService, CricketDataController } from './sportmonks';
 import { CommunityController } from './community';
+import { CricketController, CricketAdminController } from './cricket-management';
 import { CommentaryController, CommentaryWorker } from './ai-commentary';
 import { NotificationController, NotificationWorker } from './notifications';
 @Controller()
@@ -37,7 +38,7 @@ class Health {
         await Promise.all([this.db.$queryRaw`SELECT 1`, this.fast.ping()]);
         return {
           status: 'ok',
-          release: '0.18.2',
+          release: '0.19.0',
           deployment: process.env.KB_SINGLE_SITE === 'true' ? 'combined' : 'api',
         };
       } catch {
@@ -54,6 +55,8 @@ class Health {
     CommentaryController,
     NotificationController,
     CommunityController,
+    CricketController,
+    CricketAdminController,
     Health,
     AuthController,
     MatchController,

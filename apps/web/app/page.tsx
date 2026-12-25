@@ -1,6 +1,12 @@
 'use client';
-import { FeatureLinks, featureNavigation, defaultFeature } from './feature-navigation';
 import { RewardStore } from './reward-store';
+import { Sidebar } from './app-navigation';
+import {
+  destinationFor,
+  destinationLabel,
+  type AppPage,
+  type Destination,
+} from './navigation-model';
 import { LivePractice } from './live-practice';
 import {
   PracticeHistory,
@@ -49,29 +55,16 @@ const outcomes: { key: Outcome; label: string }[] = [
 ];
 
 const over = (n: number) => Math.floor(n / 6) + '.' + (n % 6);
-const nav = [
-  'Live matches',
-  'Schedule',
-  'Predictions',
-  'Leaderboard',
-  'Reward store',
-  'Community',
-  'Fan zone',
-  'AI analyst',
-  'Notifications',
-  'Profile',
-];
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const cacheKey = (id: string) => 'kb:public:' + id;
 export default function Home() {
   const [moreOpen, setMoreOpen] = useState(false);
-  const [section, setSection] = useState('');
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({
-    Community: true,
-    'Fan zone': true,
-  });
-  const [page, setPage] = useState('Live matches'),
-    [matches, setMatches] = useState<MatchView[]>([]),
+  const [destination, setDestination] = useState<Destination>(() =>
+    destinationFor('Live matches'),
+  );
+  const [navigationVisit, setNavigationVisit] = useState(0);
+  const { page, section } = destination;
+  const [matches, setMatches] = useState<MatchView[]>([]),
     [id, setId] = useState(''),
     [match, setMatch] = useState<MatchView | null>(null),
     [events, setEvents] = useState<BallEvent[]>([]),
@@ -715,11 +708,10 @@ export default function Home() {
   useEffect(() => {
     void loadPage();
   }, [loadPage]);
-  function go(p: string, child = defaultFeature(p)) {
-    setSection(child);
-    if (child) setExpanded((old) => ({ ...old, [p]: true }));
+  function go(p: AppPage, feature?: string) {
     setMoreOpen(false);
-    setPage(p);
+    setDestination(destinationFor(p, feature));
+    setNavigationVisit((visit) => visit + 1);
     setNotice('');
     setError('');
   }
@@ -763,79 +755,32 @@ export default function Home() {
 
   return (
     <div className={page === 'Live matches' ? 'shell live-match-shell' : 'shell'}>
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="logo">
-            K<span>•</span>
-          </span>
-          <div>
-            <strong>
-              KRIKBUZZ<span className="accent"> LIVE</span>
-            </strong>
-            <small>THE CRICKET CLUB</small>
-          </div>
-        </div>
-        <div className="navlabel">MATCH DAY</div>
-        <nav className="sidebar-menu" aria-label="All platform features">
-          {nav.map((p, i) => (
-            <div key={p} className="nav-group">
-              <div className="nav-parent">
-                <button
-                  type="button"
-                  className={'nav ' + (page === p ? 'active' : '')}
-                  aria-current={page === p && !featureNavigation[p] ? 'page' : undefined}
-                  onClick={() => go(p)}
-                >
-                  <span className="navicon" aria-hidden="true">
-                    {['◉', '▦', '⌁', '▥', '◇', '◎', '✦', '✧', '◌', '○'][i]}
-                  </span>
-                  {p}
-                </button>
-                {featureNavigation[p] && (
-                  <button
-                    type="button"
-                    className="nav-toggle"
-                    aria-label={(expanded[p] ? 'Collapse ' : 'Expand ') + p}
-                    aria-expanded={!!expanded[p]}
-                    onClick={() => setExpanded((old) => ({ ...old, [p]: !old[p] }))}
-                  >
-                    {expanded[p] ? '⌄' : '›'}
-                  </button>
-                )}
-              </div>
-              {featureNavigation[p] && expanded[p] && (
-                <FeatureLinks
-                  page={p}
-                  active={page === p}
-                  section={section}
-                  onSelect={go}
-                />
-              )}
-            </div>
-          ))}
-        </nav>
-        {user?.role === 'ADMIN' && (
-          <a className="nav" href="/admin">
-            ⚙ Admin dashboard
-          </a>
-        )}
-        <div className="sidebar-foot">
-          <div className="statusdot" />
-          <span>
-            Development release
-            <br />
-            <small>v0.18.2 · Real cricket</small>
-          </span>
-        </div>
-      </aside>
-      <main>
+      <Sidebar
+        active={destination}
+        visit={navigationVisit}
+        open={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        onNavigate={go}
+        isAdmin={user?.role === 'ADMIN'}
+      />
+      <main inert={moreOpen || undefined}>
         <header className="top">
-          <div>
-            <span className="mobile-brand">KRIKBUZZ LIVE</span>
-            <p className="eyebrow">CRICKET NEVER STOPS</p>
-            <h1>
-              {featureNavigation[page]?.find(([key]) => key === section)?.[1] || page}
-            </h1>
+          <div className="page-heading">
+            <button
+              type="button"
+              className="sidebar-menu-button"
+              aria-label="Open navigation"
+              aria-expanded={moreOpen}
+              aria-controls="app-sidebar"
+              onClick={() => setMoreOpen(true)}
+            >
+              ☰
+            </button>
+            <div className="page-heading-copy">
+              <span className="mobile-brand">KRIKBUZZ LIVE</span>
+              <p className="eyebrow">{section ? page : 'CRICKET NEVER STOPS'}</p>
+              <h1>{destinationLabel(destination)}</h1>
+            </div>
           </div>
           <div className="header-actions">
             <span
@@ -1365,10 +1310,10 @@ export default function Home() {
         )}
         {page === 'Community' && (
           <Community
-            key={section || 'post'}
-            initial={section || 'post'}
-            hideTabs
-            onNavigate={(child) => go('Community', child)}
+            key={'community-' + section + '-' + navigationVisit}
+            initial={section}
+            showTabs={false}
+            onChatBack={() => go('Community', 'post')}
             token={token}
             user={user}
             wallet={wallet}
@@ -1378,9 +1323,9 @@ export default function Home() {
         )}
         {page === 'Fan zone' && (
           <FanZone
-            key={section || 'Stadium'}
-            initial={section || 'Stadium'}
-            hideTabs
+            key={'fan-' + section + '-' + navigationVisit}
+            initialTab={destination.page === 'Fan zone' ? destination.section : undefined}
+            showTabs={false}
             token={token}
             user={user}
             match={match}
@@ -1492,17 +1437,20 @@ export default function Home() {
           </section>
         )}
         {page === 'Profile' && user && <ProfileEditor token={token} />}
-        <nav className="mobile-bottom" aria-label="Main navigation">
-          {[
-            ['Live matches', '◉', 'Matches'],
-            ['Schedule', '▦', 'Schedule'],
-            ['Community', '◎', 'Social'],
-            ['Reward store', '◇', 'Rewards'],
-          ].map(([p, icon, label]) => (
+        <nav className="mobile-bottom" aria-label="Quick navigation">
+          {(
+            [
+              ['Live matches', '◉', 'Matches'],
+              ['Schedule', '▦', 'Schedule'],
+              ['Community', '◎', 'Social'],
+              ['Reward store', '◇', 'Rewards'],
+            ] as const
+          ).map(([p, icon, label]) => (
             <button
               key={p}
               className={page === p ? 'active' : ''}
-              onClick={() => (p === 'Community' ? setMoreOpen((v) => !v) : go(p))}
+              aria-current={page === p ? 'page' : undefined}
+              onClick={() => go(p)}
             >
               <span>{icon}</span>
               {label}
@@ -1510,44 +1458,13 @@ export default function Home() {
           ))}
           <button
             aria-expanded={moreOpen}
+            aria-controls="app-sidebar"
             className={moreOpen ? 'active' : ''}
             onClick={() => setMoreOpen((v) => !v)}
           >
             <span>☰</span>More
           </button>
         </nav>
-        {moreOpen && (
-          <div className="mobile-more" role="dialog" aria-label="More sections">
-            <div className="section-head">
-              <h3>Explore Krikbuzz</h3>
-              <button className="secondary" onClick={() => setMoreOpen(false)}>
-                Close
-              </button>
-            </div>
-            {nav
-              .filter((p) => !['Live matches', 'Schedule', 'Reward store'].includes(p))
-              .map((p) => (
-                <div key={p} className="mobile-nav-group">
-                  <button type="button" className="secondary" onClick={() => go(p)}>
-                    {p}
-                  </button>
-                  {featureNavigation[p] && (
-                    <FeatureLinks
-                      page={p}
-                      active={page === p}
-                      section={section}
-                      onSelect={go}
-                    />
-                  )}
-                </div>
-              ))}
-            {user?.role === 'ADMIN' && (
-              <a className="secondary" href="/admin">
-                Admin dashboard
-              </a>
-            )}
-          </div>
-        )}
         <footer>Krikbuzz Live · Development build · Sportmonks cricket data</footer>
       </main>
     </div>

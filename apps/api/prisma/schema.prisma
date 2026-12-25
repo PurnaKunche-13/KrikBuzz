@@ -20,6 +20,7 @@ model User {
   suspended Boolean @default(false)
   createdAt DateTime @default(now())
   predictions Prediction[]
+  dreamEntries DreamEntry[]
   orders Redemption[]
   ledger Ledger[]
 }
@@ -319,4 +320,176 @@ model DreamRoster {
   players Json
   updatedAt DateTime @updatedAt
   @@unique([category, competition, teamName])
+}
+
+// Canonical cricket catalogue. Legacy DreamRoster/CommunityItem rows remain intact.
+enum CricketCategory {
+  INTERNATIONAL
+  FRANCHISE
+  WOMEN
+  DOMESTIC
+}
+enum CricketFormat {
+  T20
+  ODI
+  TEST
+  T10
+  HUNDRED
+}
+enum CricketSeasonStatus {
+  UPCOMING
+  ACTIVE
+  COMPLETED
+}
+enum CricketRole {
+  BATTER
+  BOWLER
+  ALL_ROUNDER
+  WICKETKEEPER
+}
+enum CricketAvailability {
+  AVAILABLE
+  INJURED
+  UNAVAILABLE
+}
+enum DreamEventStatus {
+  DRAFT
+  PUBLISHED
+  LOCKED
+  RESULTS
+  CANCELLED
+}
+
+model CricketTournament {
+  id            String @id @default(cuid())
+  name          String @unique
+  shortName     String
+  category      CricketCategory
+  format        CricketFormat
+  logoUrl       String @default("")
+  active        Boolean @default(true)
+  archivedAt    DateTime?
+  startDate     DateTime? @db.Date
+  endDate       DateTime? @db.Date
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  seasons       CricketSeason[]
+  @@index([category, active, archivedAt])
+}
+
+model CricketSeason {
+  id            String @id @default(cuid())
+  tournamentId  String
+  tournament    CricketTournament @relation(fields: [tournamentId], references: [id], onDelete: Restrict)
+  year          Int
+  name          String
+  startDate     DateTime @db.Date
+  endDate       DateTime @db.Date
+  status        CricketSeasonStatus @default(UPCOMING)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  teams         CricketSeasonTeam[]
+  events        DreamEvent[]
+  @@unique([tournamentId, name])
+  @@index([tournamentId, status, year])
+}
+
+model CricketTeam {
+  id            String @id @default(cuid())
+  name          String
+  shortName     String
+  country       String
+  logoUrl       String @default("")
+  archivedAt    DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  seasons       CricketSeasonTeam[]
+  @@unique([name, country])
+  @@index([archivedAt, name])
+}
+
+model CricketPlayer {
+  id            String @id @default(cuid())
+  name          String
+  nationality   String
+  role          CricketRole
+  photoUrl      String @default("")
+  availability  CricketAvailability @default(AVAILABLE)
+  archivedAt    DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  memberships   CricketSquadMember[]
+  @@index([archivedAt, name])
+}
+
+model CricketSeasonTeam {
+  id            String @id @default(cuid())
+  seasonId      String
+  season        CricketSeason @relation(fields: [seasonId], references: [id], onDelete: Restrict)
+  teamId        String
+  team          CricketTeam @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  joinedAt      DateTime @default(now())
+  removedAt     DateTime?
+  squad         CricketSquadMember[]
+  events        DreamEventTeam[]
+  @@unique([seasonId, teamId])
+  @@index([seasonId, removedAt])
+}
+
+model CricketSquadMember {
+  id              String @id @default(cuid())
+  participationId String
+  participation   CricketSeasonTeam @relation(fields: [participationId], references: [id], onDelete: Restrict)
+  playerId        String
+  player          CricketPlayer @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  joinedAt        DateTime @default(now())
+  removedAt       DateTime?
+  @@index([participationId, removedAt])
+  @@index([playerId, removedAt])
+}
+
+model DreamEvent {
+  id              String @id @default(cuid())
+  seasonId        String
+  season          CricketSeason @relation(fields: [seasonId], references: [id], onDelete: Restrict)
+  name            String
+  description     String @default("")
+  minPlayers      Int @default(11)
+  maxPlayers      Int @default(11)
+  maxPerTeam      Int @default(11)
+  requireCaptain  Boolean @default(true)
+  requireVice     Boolean @default(true)
+  deadline        DateTime
+  status          DreamEventStatus @default(DRAFT)
+  publishedAt     DateTime?
+  resultsAt       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  teams           DreamEventTeam[]
+  entries         DreamEntry[]
+  @@index([seasonId, status, deadline])
+}
+
+model DreamEventTeam {
+  eventId         String
+  event           DreamEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  participationId String
+  participation   CricketSeasonTeam @relation(fields: [participationId], references: [id], onDelete: Restrict)
+  @@id([eventId, participationId])
+}
+
+model DreamEntry {
+  id              String @id @default(cuid())
+  eventId         String
+  event           DreamEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  userId          String
+  user            User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  snapshot        Json
+  awardPoints     Int?
+  points          Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  @@unique([eventId, userId])
+  @@index([userId, createdAt])
+  @@index([eventId, createdAt])
 }

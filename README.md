@@ -1,8 +1,12 @@
-# Krikbuzz Live — v0.18.1
+# Krikbuzz Live — v0.19.0
 
 **Existing Render website** — Follow [START-HERE.md](START-HERE.md) for one Docker service. The split-service options below are alternatives.
 
 Original cricket social networking platform based on the 42-feature master brief. This is a development source release.
+
+**v0.19.0:** Database-backed cricket tournament/season/team/player catalogue, historical squad memberships, six cricket management admin sections, published Dream XI events, validated submissions and redeemable practice-point awards. Includes 34 initial tournaments and an additive Prisma migration. See [Cricket management setup](docs/CRICKET-MANAGEMENT.md).
+
+**v0.18.3:** Responsive nested sidebar with fourteen directly accessible Community and Fan Zone features. Desktop fixed sidebar, tablets and phones use the same scrollable drawer. Includes v0.18.2 Render build recovery and source consistency checks. See [navigation guide](docs/SIDEBAR.md).
 
 **v0.18.1:** Dedicated club, friend-room and global chat screens with real-time conversation updates, older message history and single-message composer. Separate Quiz questions and Dream XI squads admin sections, including the currently published question. See [chat and quiz update](docs/CHAT-QUIZ.md).
 
@@ -94,6 +98,4 @@ The first request now fetches fixture summaries. Detailed live requests run sepa
 
 **Preview status:** Read [prediction upgrade limitations](docs/PREDICTIONS-V15.md) before deploying.
 
-## v0.18.2 deployment recovery
-
-Use the complete matching source tree; see [Render build fix](docs/V0.18.2-RENDER-BUILD-FIX.md).
+See [v0.18.2 Render build recovery](docs/V0.18.2-RENDER-BUILD-FIX.md) for the source-mixing issue.

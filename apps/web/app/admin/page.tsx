@@ -3,6 +3,13 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import type { User, MatchView, PlatformUpdate } from '@krikbuzz/contracts';
 import { AdminExpansion } from '../features';
 import { AdminQuiz, AdminSquads } from '../community-widgets';
+import {
+  CricketManagement,
+  CricketOverview,
+  cricketSections,
+  type CricketSection,
+  type CricketAdminScope,
+} from '../cricket-admin';
 import { AdminOrders, orderIsOpen, type RewardOrder } from '../reward-orders';
 import { googleSignIn, signOut, useSession, completeAuthTiming } from '../supabase-auth';
 import { request, uploadRewardImage, rewardImageSrc } from '../http';
@@ -54,7 +61,7 @@ const tabs = [
   'Quiz questions',
   'Dream XI squads',
 ] as const;
-type Tab = (typeof tabs)[number];
+type Tab = (typeof tabs)[number] | CricketSection;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 function ProductImage({ reward }: { reward: Reward }) {
   const [error, setError] = useState(false);
@@ -262,6 +269,16 @@ export default function AdminPage() {
   const [tab, setTab] = useState<Tab>('Overview'),
     [search, setSearch] = useState(''),
     [filter, setFilter] = useState('All');
+  const [cricketScope, setCricketScope] = useState<CricketAdminScope | undefined>();
+  const [cricketVisit, setCricketVisit] = useState(0);
+  function navigateCricket(section: CricketSection, scope?: CricketAdminScope) {
+    setTab(section);
+    setCricketScope(scope);
+    setCricketVisit((value) => value + 1);
+    setEditing(null);
+    setNotice('');
+    setError('');
+  }
   const latestToken = useRef(token);
   latestToken.current = token;
   const formRef = useRef<HTMLFormElement>(null);
@@ -460,345 +477,397 @@ export default function AdminPage() {
         </div>
       ) : (
         <>
-          <nav className="admin-nav" aria-label="Admin sections">
-            {tabs.map((t) => (
-              <button
-                key={t}
-                disabled={busy}
-                onClick={() => {
-                  setTab(t);
-                  setEditing(null);
-                  setNotice('');
-                  setError('');
-                }}
-                className={tab === t ? 'active' : ''}
-              >
-                {t}
-              </button>
-            ))}
-            <button
-              className="secondary"
-              disabled={checking || busy}
-              onClick={() => void loadPage()}
-            >
-              {checking ? 'Refreshing…' : 'Refresh'}
-            </button>
-          </nav>
-          {tab === 'Overview' && (
-            <>
-              <section className="admin-metrics">
-                {[
-                  { label: 'Products', value: admin.rewards.length },
-                  {
-                    label: 'Active products',
-                    value: admin.rewards.filter((r) => r.active).length,
-                  },
-                  {
-                    label: 'Open orders (recent)',
-                    value: admin.orders.filter(orderIsOpen).length,
-                  },
-                  { label: 'Users (recent)', value: admin.users.length },
-                ].map((x) => (
-                  <div className="panel inner" key={x.label}>
-                    <small>{x.label}</small>
-                    <strong>{x.value}</strong>
-                  </div>
-                ))}
-              </section>
-              <section className="panel inner">
-                <h2>Manage the platform</h2>
-                <div className="admin-shortcuts">
-                  {[
-                    ['Products', 'Add or update rewards, stock and fixed points prices.'],
-                    ['Orders', 'View and fulfill point redemption orders.'],
-                    ['Platform updates', 'Publish release notes and announcements.'],
-                    ['Quiz questions', 'Publish cricket questions to Fan zone → Quiz.'],
-                    ['Dream XI squads', 'Manage permitted players for each team.'],
-                    [
-                      'Management',
-                      'Manage user accounts, matches, predictions and moderation.',
-                    ],
-                  ].map(([t, d]) => (
-                    <button
-                      className="admin-shortcut"
-                      key={t}
-                      onClick={() => setTab(t as Tab)}
-                    >
-                      <b>{t}</b>
-                      <small>{d}</small>
-                      <span aria-hidden="true">→</span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            </>
-          )}
-          {tab === 'Products' && (
-            <section className="panel inner">
-              <div className="section-head">
-                <div>
-                  <h2>Reward products</h2>
-                  <p className="muted">Fixed points prices. No cash payments.</p>
-                </div>
+          <div className="admin-cricket-layout">
+            <nav className="admin-nav admin-cricket-sidebar" aria-label="Admin sections">
+              <div className="admin-nav-label">Platform management</div>
+              {tabs.map((t) => (
                 <button
-                  className="primary"
+                  key={t}
                   disabled={busy}
-                  onClick={() => setEditing({ ...emptyReward })}
-                >
-                  + Add product
-                </button>
-              </div>
-              {editing && (
-                <form
-                  ref={formRef}
-                  className="product-form"
-                  key={editing.id || 'new'}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const d = new FormData(e.currentTarget);
-                    const file = d.get('image');
-                    const product = {
-                      name: d.get('name'),
-                      description: d.get('description'),
-                      category: d.get('category'),
-                      imageUrl: d.get('imageUrl'),
-                      cost: Number(d.get('cost')),
-                      stock: Number(d.get('stock')),
-                      active: d.get('active') === 'on',
-                    };
-                    void action(async () => {
-                      let imageDetails = '';
-                      if (file instanceof File && file.size) {
-                        if (file.size > 10 * 1024 * 1024)
-                          throw new Error('Image must be 10 MB or smaller');
-                        setNotice('Optimizing and uploading image…');
-                        const photo = await uploadRewardImage(file, token);
-                        product.imageUrl = photo.imageUrl;
-                        imageDetails =
-                          ' · ' +
-                          photo.width +
-                          ' × ' +
-                          photo.height +
-                          ' WebP · ' +
-                          Math.ceil(photo.bytes / 1024) +
-                          ' KB';
-                        setNotice('Saving product…');
-                      }
-                      await request(
-                        '/admin/rewards' + (editing.id ? '/' + editing.id : ''),
-                        token,
-                        editing.id ? 'PUT' : 'POST',
-                        editing.id ? { ...product, version: editing.version } : product,
-                      );
-                      setEditing(null);
-                      await loadPage();
-                      setNotice('Product saved to the reward store.' + imageDetails);
-                    });
+                  onClick={() => {
+                    setTab(t);
+                    setEditing(null);
+                    setNotice('');
+                    setError('');
                   }}
+                  className={tab === t ? 'active' : ''}
                 >
-                  <h3>{editing.id ? 'Edit product' : 'New product'}</h3>
-                  <label>
-                    Product name
-                    <input
-                      name="name"
-                      defaultValue={editing.name}
-                      required
-                      minLength={2}
-                      maxLength={100}
-                    />
-                  </label>
-                  <label>
-                    Category
-                    <input
-                      name="category"
-                      defaultValue={editing.category || 'Cricket'}
-                      required
-                      maxLength={60}
-                    />
-                  </label>
-                  <label>
-                    Description
-                    <textarea
-                      name="description"
-                      defaultValue={editing.description}
-                      maxLength={500}
-                    />
-                  </label>
-                  <ProductPhotoInput reward={editing} busy={busy} />
-                  <div className="admin-form-grid">
-                    <label>
-                      Fixed price in points
-                      <input
-                        name="cost"
-                        type="number"
-                        min="1"
-                        max="1000000"
-                        step="1"
-                        defaultValue={editing.cost}
-                        required
-                      />
-                    </label>
-                    <label>
-                      Available stock
-                      <input
-                        name="stock"
-                        type="number"
-                        min="0"
-                        max="100000"
-                        step="1"
-                        defaultValue={editing.stock}
-                        required
-                      />
-                    </label>
-                  </div>
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      name="active"
-                      defaultChecked={editing.active}
-                    />{' '}
-                    List in fan reward store
-                  </label>
-                  <div className="actions">
-                    <button className="primary" disabled={busy}>
-                      {busy ? 'Saving…' : 'Save product'}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() => setEditing(null)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </form>
-              )}
-              <div className="admin-filter">
-                <label>
-                  Search products
-                  <input
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Name or category"
-                  />
-                </label>
-                <label>
-                  Status
-                  <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-                    {['All', 'Active', 'Inactive', 'Out of stock'].map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              {!products.length && (
-                <p className="muted">No matching products. Add a product to begin.</p>
-              )}
-              <div className="admin-products">
-                {products.map((r) => (
-                  <article className="admin-product" key={r.id}>
-                    <ProductImage reward={r} />
-                    <div className="admin-product-details">
-                      <small>
-                        {r.category || 'Cricket'} · {r.active ? 'Active' : 'Hidden'}
-                      </small>
-                      <h3>{r.name}</h3>
-                      <p>{r.description}</p>
-                      <div className="section-head">
-                        <b className="accent">{r.cost.toLocaleString()} pts</b>
-                        <span>{r.stock} in stock</span>
+                  {t === 'Dream XI squads' ? 'Legacy Dream XI squads' : t}
+                </button>
+              ))}
+              <div className="admin-nav-label">Cricket Management</div>
+              {cricketSections.map((section) => (
+                <button
+                  key={section}
+                  disabled={busy}
+                  className={tab === section ? 'active' : ''}
+                  aria-current={tab === section ? 'page' : undefined}
+                  onClick={() => navigateCricket(section)}
+                >
+                  {section}
+                </button>
+              ))}
+              <button
+                className="secondary"
+                disabled={checking || busy}
+                onClick={() => void loadPage()}
+              >
+                {checking ? 'Refreshing…' : 'Refresh'}
+              </button>
+            </nav>
+            <div className="admin-cricket-main">
+              {tab === 'Overview' && (
+                <>
+                  <section className="admin-metrics">
+                    {[
+                      { label: 'Products', value: admin.rewards.length },
+                      {
+                        label: 'Active products',
+                        value: admin.rewards.filter((r) => r.active).length,
+                      },
+                      {
+                        label: 'Open orders (recent)',
+                        value: admin.orders.filter(orderIsOpen).length,
+                      },
+                      { label: 'Users (recent)', value: admin.users.length },
+                    ].map((x) => (
+                      <div className="panel inner" key={x.label}>
+                        <small>{x.label}</small>
+                        <strong>{x.value}</strong>
                       </div>
-                      <button
-                        className="secondary wide"
-                        disabled={busy}
-                        onClick={() =>
-                          setEditing({
-                            ...r,
-                            category: r.category || 'Cricket',
-                            imageUrl: r.imageUrl || '',
-                          })
-                        }
-                      >
-                        Edit product
-                      </button>
+                    ))}
+                  </section>
+                  <CricketOverview token={token} />
+                  <section className="panel inner">
+                    <h2>Manage the platform</h2>
+                    <div className="admin-shortcuts">
+                      {[
+                        [
+                          'Products',
+                          'Add or update rewards, stock and fixed points prices.',
+                        ],
+                        ['Orders', 'View and fulfill point redemption orders.'],
+                        ['Platform updates', 'Publish release notes and announcements.'],
+                        [
+                          'Quiz questions',
+                          'Publish cricket questions to Fan zone → Quiz.',
+                        ],
+                        [
+                          'Tournament Management',
+                          'Manage tournaments, seasons and registered squads.',
+                        ],
+                        [
+                          'Dream XI Management',
+                          'Publish events, review submissions and award points.',
+                        ],
+                        [
+                          'Dream XI squads',
+                          'Manage older saved Dream XI roster records.',
+                        ],
+                        [
+                          'Management',
+                          'Manage user accounts, matches, predictions and moderation.',
+                        ],
+                      ].map(([t, d]) => (
+                        <button
+                          className="admin-shortcut"
+                          key={t}
+                          onClick={() => {
+                            if (cricketSections.includes(t as CricketSection))
+                              navigateCricket(t as CricketSection);
+                            else setTab(t as Tab);
+                          }}
+                        >
+                          <b>{t}</b>
+                          <small>{d}</small>
+                          <span aria-hidden="true">→</span>
+                        </button>
+                      ))}
                     </div>
-                  </article>
-                ))}
-              </div>
-            </section>
-          )}
-          {tab === 'Orders' && (
-            <AdminOrders
-              orders={admin.orders}
-              token={token}
-              loading={checking}
-              onRefresh={() => void loadPage()}
-              onSaved={(updated) => {
-                if (latestToken.current !== token) return;
-                setAdmin((old) =>
-                  old
-                    ? {
-                        ...old,
-                        orders: old.orders.map((order) =>
-                          order.id === updated.id ? updated : order,
-                        ),
-                      }
-                    : old,
-                );
-                setNotice('Shipment updated. The customer can see the new status.');
-              }}
-            />
-          )}
-          {tab === 'Platform updates' && <UpdatePanel token={token} />}
-          {tab === 'Quiz questions' && <AdminQuiz token={token} />}
-          {tab === 'Dream XI squads' && <AdminSquads token={token} />}
-          {tab === 'Management' && (
-            <>
-              <section className="panel inner">
-                <h2>{liveMode ? 'Provider fixtures' : 'Simulators'}</h2>
-                {!admin.matches.length && <p className="muted">No fixtures available.</p>}
-                {admin.matches.map((m) => (
-                  <div key={m.id} className="listrow">
+                  </section>
+                </>
+              )}
+              {tab === 'Products' && (
+                <section className="panel inner">
+                  <div className="section-head">
                     <div>
-                      <b>
-                        {m.teamA} vs {m.teamB}
-                      </b>
-                      <small>{m.name}</small>
+                      <h2>Reward products</h2>
+                      <p className="muted">Fixed points prices. No cash payments.</p>
                     </div>
-                    {m.source === 'sportmonks' ? (
-                      <small>{m.providerState}</small>
-                    ) : (
-                      <button
-                        className="secondary"
-                        disabled={busy}
-                        onClick={() =>
-                          void action(async () => {
-                            await request('/admin/matches/' + m.id, token, 'PUT', {
-                              paused: !m.paused,
-                            });
-                            await loadPage();
-                            setNotice(
-                              m.paused ? 'Simulator resumed' : 'Simulator paused',
-                            );
-                          })
-                        }
-                      >
-                        {m.paused ? 'Resume' : 'Pause'}
-                      </button>
-                    )}
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() => setEditing({ ...emptyReward })}
+                    >
+                      + Add product
+                    </button>
                   </div>
-                ))}
-              </section>
-              <AdminExpansion
-                token={token}
-                users={admin.users}
-                refresh={loadPage}
-                liveMode={liveMode}
-              />
-            </>
-          )}
+                  {editing && (
+                    <form
+                      ref={formRef}
+                      className="product-form"
+                      key={editing.id || 'new'}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const d = new FormData(e.currentTarget);
+                        const file = d.get('image');
+                        const product = {
+                          name: d.get('name'),
+                          description: d.get('description'),
+                          category: d.get('category'),
+                          imageUrl: d.get('imageUrl'),
+                          cost: Number(d.get('cost')),
+                          stock: Number(d.get('stock')),
+                          active: d.get('active') === 'on',
+                        };
+                        void action(async () => {
+                          let imageDetails = '';
+                          if (file instanceof File && file.size) {
+                            if (file.size > 10 * 1024 * 1024)
+                              throw new Error('Image must be 10 MB or smaller');
+                            setNotice('Optimizing and uploading image…');
+                            const photo = await uploadRewardImage(file, token);
+                            product.imageUrl = photo.imageUrl;
+                            imageDetails =
+                              ' · ' +
+                              photo.width +
+                              ' × ' +
+                              photo.height +
+                              ' WebP · ' +
+                              Math.ceil(photo.bytes / 1024) +
+                              ' KB';
+                            setNotice('Saving product…');
+                          }
+                          await request(
+                            '/admin/rewards' + (editing.id ? '/' + editing.id : ''),
+                            token,
+                            editing.id ? 'PUT' : 'POST',
+                            editing.id
+                              ? { ...product, version: editing.version }
+                              : product,
+                          );
+                          setEditing(null);
+                          await loadPage();
+                          setNotice('Product saved to the reward store.' + imageDetails);
+                        });
+                      }}
+                    >
+                      <h3>{editing.id ? 'Edit product' : 'New product'}</h3>
+                      <label>
+                        Product name
+                        <input
+                          name="name"
+                          defaultValue={editing.name}
+                          required
+                          minLength={2}
+                          maxLength={100}
+                        />
+                      </label>
+                      <label>
+                        Category
+                        <input
+                          name="category"
+                          defaultValue={editing.category || 'Cricket'}
+                          required
+                          maxLength={60}
+                        />
+                      </label>
+                      <label>
+                        Description
+                        <textarea
+                          name="description"
+                          defaultValue={editing.description}
+                          maxLength={500}
+                        />
+                      </label>
+                      <ProductPhotoInput reward={editing} busy={busy} />
+                      <div className="admin-form-grid">
+                        <label>
+                          Fixed price in points
+                          <input
+                            name="cost"
+                            type="number"
+                            min="1"
+                            max="1000000"
+                            step="1"
+                            defaultValue={editing.cost}
+                            required
+                          />
+                        </label>
+                        <label>
+                          Available stock
+                          <input
+                            name="stock"
+                            type="number"
+                            min="0"
+                            max="100000"
+                            step="1"
+                            defaultValue={editing.stock}
+                            required
+                          />
+                        </label>
+                      </div>
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          name="active"
+                          defaultChecked={editing.active}
+                        />{' '}
+                        List in fan reward store
+                      </label>
+                      <div className="actions">
+                        <button className="primary" disabled={busy}>
+                          {busy ? 'Saving…' : 'Save product'}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={busy}
+                          onClick={() => setEditing(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                  <div className="admin-filter">
+                    <label>
+                      Search products
+                      <input
+                        type="search"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Name or category"
+                      />
+                    </label>
+                    <label>
+                      Status
+                      <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+                        {['All', 'Active', 'Inactive', 'Out of stock'].map((x) => (
+                          <option key={x}>{x}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  {!products.length && (
+                    <p className="muted">No matching products. Add a product to begin.</p>
+                  )}
+                  <div className="admin-products">
+                    {products.map((r) => (
+                      <article className="admin-product" key={r.id}>
+                        <ProductImage reward={r} />
+                        <div className="admin-product-details">
+                          <small>
+                            {r.category || 'Cricket'} · {r.active ? 'Active' : 'Hidden'}
+                          </small>
+                          <h3>{r.name}</h3>
+                          <p>{r.description}</p>
+                          <div className="section-head">
+                            <b className="accent">{r.cost.toLocaleString()} pts</b>
+                            <span>{r.stock} in stock</span>
+                          </div>
+                          <button
+                            className="secondary wide"
+                            disabled={busy}
+                            onClick={() =>
+                              setEditing({
+                                ...r,
+                                category: r.category || 'Cricket',
+                                imageUrl: r.imageUrl || '',
+                              })
+                            }
+                          >
+                            Edit product
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {tab === 'Orders' && (
+                <AdminOrders
+                  orders={admin.orders}
+                  token={token}
+                  loading={checking}
+                  onRefresh={() => void loadPage()}
+                  onSaved={(updated) => {
+                    if (latestToken.current !== token) return;
+                    setAdmin((old) =>
+                      old
+                        ? {
+                            ...old,
+                            orders: old.orders.map((order) =>
+                              order.id === updated.id ? updated : order,
+                            ),
+                          }
+                        : old,
+                    );
+                    setNotice('Shipment updated. The customer can see the new status.');
+                  }}
+                />
+              )}
+              {tab === 'Platform updates' && <UpdatePanel token={token} />}
+              {tab === 'Quiz questions' && <AdminQuiz token={token} />}
+              {tab === 'Dream XI squads' && <AdminSquads token={token} />}
+              {cricketSections.includes(tab as CricketSection) && (
+                <CricketManagement
+                  key={tab + ':' + cricketVisit}
+                  token={token}
+                  section={tab as CricketSection}
+                  initial={cricketScope}
+                  navigate={navigateCricket}
+                />
+              )}
+              {tab === 'Management' && (
+                <>
+                  <section className="panel inner">
+                    <h2>{liveMode ? 'Provider fixtures' : 'Simulators'}</h2>
+                    {!admin.matches.length && (
+                      <p className="muted">No fixtures available.</p>
+                    )}
+                    {admin.matches.map((m) => (
+                      <div key={m.id} className="listrow">
+                        <div>
+                          <b>
+                            {m.teamA} vs {m.teamB}
+                          </b>
+                          <small>{m.name}</small>
+                        </div>
+                        {m.source === 'sportmonks' ? (
+                          <small>{m.providerState}</small>
+                        ) : (
+                          <button
+                            className="secondary"
+                            disabled={busy}
+                            onClick={() =>
+                              void action(async () => {
+                                await request('/admin/matches/' + m.id, token, 'PUT', {
+                                  paused: !m.paused,
+                                });
+                                await loadPage();
+                                setNotice(
+                                  m.paused ? 'Simulator resumed' : 'Simulator paused',
+                                );
+                              })
+                            }
+                          >
+                            {m.paused ? 'Resume' : 'Pause'}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </section>
+                  <AdminExpansion
+                    token={token}
+                    users={admin.users}
+                    refresh={loadPage}
+                    liveMode={liveMode}
+                  />
+                </>
+              )}
+            </div>
+          </div>
         </>
       )}
     </div>

@@ -5,7 +5,6 @@ const { renderToStaticMarkup } = require('react-dom/server');
 const {
   PollComposer,
   PollCard,
-  DreamComposer,
   QuizPlayer,
   AdminQuiz,
   AdminSquads,
@@ -34,11 +33,6 @@ assert.match(poll, /aria-checked="true"/);
 assert.match(poll, /100%/);
 assert.match(poll, /50%/);
 assert.match(poll, /2 voters/);
-const dream = render(DreamComposer, { onCreate: async () => {}, loading: false });
-assert.match(dream, /National \/ international/);
-assert.match(dream, /IPL/);
-assert.match(dream, /Other leagues/);
-assert.match(dream, /Select a team/);
 const quiz = render(QuizPlayer, { token: 'token' });
 assert.match(quiz, /Cricket quiz/);
 const admin = render(AdminQuiz, { token: 'admin' });
@@ -103,6 +97,4 @@ assert.match(chat, /CSK fans conversation/);
 assert.match(chat, /4\/20 members/);
 assert.match(chat, /Back to community/);
 assert.doesNotMatch(chat, /Optional detail/);
-console.log(
-  'PASS poll composer and vote display, team selector, quiz and squad admin render.',
-);
+console.log('PASS poll composer and vote display, quiz and legacy squad admin render.');

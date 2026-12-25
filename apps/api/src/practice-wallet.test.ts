@@ -67,6 +67,7 @@ test('wallet query is account-scoped and ordered by stable first settlement', as
         assert.deepEqual(args.where.kind.in, [
           'PRACTICE_REDEMPTION',
           'PRACTICE_CLUB_CREATION',
+          'PRACTICE_DREAM_AWARD',
         ]);
         assert.equal(args.where.userId, 'u');
         return [];
@@ -108,4 +109,17 @@ test('redemption is replayed before subsequent wrong predictions', () => {
   assert.equal(corrected.wallet.deducted, 0);
   assert.equal(corrected.wallet.correctionOffset, 0);
   assert.equal(computePracticeWallet([rows[1]], debits).wallet.correctionOffset, 9);
+});
+
+test('published Dream XI awards are redeemable practice points and respect wallet chronology', () => {
+  const rows = [{ ...p('wrong', -3), settledAt: new Date(300) }];
+  const ledger = [
+    { id: 'dream', delta: 20, kind: 'PRACTICE_DREAM_AWARD', createdAt: new Date(100) },
+    { id: 'spend', delta: -19, kind: 'PRACTICE_REDEMPTION', createdAt: new Date(200) },
+  ];
+  const { wallet, applied } = computePracticeWallet(rows, ledger);
+  assert.equal(wallet.available, 0);
+  assert.equal(wallet.earned, 20);
+  assert.equal(wallet.redeemed, 19);
+  assert.equal(applied.get('wrong')?.appliedPoints, -1);
 });

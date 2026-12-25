@@ -21,6 +21,36 @@ for (const name of ['DreamRoster', 'QuizQuestion']) {
     'Missing migration for ' + name,
   );
 }
+const cricketMigration = read(
+  'apps/api/prisma/migrations/20261225040000_cricket_management/migration.sql',
+);
+for (const name of [
+  'CricketTournament',
+  'CricketSeason',
+  'CricketTeam',
+  'CricketPlayer',
+  'CricketSeasonTeam',
+  'CricketSquadMember',
+  'DreamEvent',
+  'DreamEventTeam',
+  'DreamEntry',
+]) {
+  assert.ok(schema.includes('model ' + name + ' {'), 'Missing model ' + name);
+  assert.ok(
+    cricketMigration.includes('CREATE TABLE "' + name + '"'),
+    'Missing migration for ' + name,
+  );
+}
+assert.equal(
+  (
+    cricketMigration.match(
+      /\('cricket-(?:international|franchise|women|domestic)-\d+'/g,
+    ) || []
+  ).length,
+  34,
+  'Expected 34 seeded tournaments',
+);
+assert.doesNotMatch(cricketMigration, /DROP TABLE|DROP COLUMN|TRUNCATE/i);
 const version = JSON.parse(read('package.json')).version;
 for (const name of [
   'apps/api/package.json',
@@ -33,5 +63,5 @@ const lock = JSON.parse(read('package-lock.json'));
 for (const key of ['', 'apps/api', 'apps/web', 'packages/contracts'])
   assert.equal(lock.packages[key].version, version, 'Mixed package lock: ' + key);
 console.log(
-  'Source consistency passed: DreamRoster + QuizQuestion models, migration and workspace versions',
+  'Source consistency passed: legacy and cricket catalogue models, additive migration, 34 tournament seeds and workspace versions',
 );

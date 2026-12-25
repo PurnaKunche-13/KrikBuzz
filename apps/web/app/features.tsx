@@ -1,18 +1,14 @@
 'use client';
 import { useEffect, useState, useCallback, useRef, FormEvent } from 'react';
+import { COMMUNITY_FEATURES, FAN_FEATURES, type FanFeature } from './navigation-model';
 import { InningsExtras } from './match-centre';
 import { MatchSummary } from './match-summary';
 import type { Score, MatchView, User, BallEvent } from '@krikbuzz/contracts';
 import { request as api } from './http';
 import { ChatConversation } from './community-chat';
+import { DreamXI } from './dream-xi';
 import type { ChatRoom } from './chat-model';
-import {
-  PollComposer,
-  PollCard,
-  DreamComposer,
-  QuizPlayer,
-  type PollStats,
-} from './community-widgets';
+import { PollComposer, PollCard, QuizPlayer, type PollStats } from './community-widgets';
 import type { PracticeWallet } from './practice-history';
 type Item = {
   id: string;
@@ -61,16 +57,9 @@ function useAction() {
   }
   return { message, setMessage, loading, run, failed };
 }
-const communityTabs = [
-  ['post', 'Social feed'],
-  ['following', 'Following'],
-  ['short', 'Shorts'],
-  ['club', 'Fan clubs'],
-  ['room', 'Friend rooms'],
-  ['debate', 'Debate arena'],
-  ['chat', 'Fan chat'],
-  ['local', 'Local cricket'],
-];
+const communityTabs = COMMUNITY_FEATURES.map(
+  ({ section, label }) => [section, label] as const,
+);
 const labels: Record<string, [string, string]> = {
   post: ['Post title', 'Your post'],
   short: ['Video caption', 'Direct HTTPS MP4/WebM link'],
@@ -86,8 +75,8 @@ export function Community({
   token,
   user,
   initial = 'post',
-  hideTabs = false,
-  onNavigate,
+  showTabs = true,
+  onChatBack,
   wallet,
   onWallet,
   onWalletRefresh,
@@ -95,13 +84,13 @@ export function Community({
   token: string;
   user: User | null;
   initial?: string;
-  hideTabs?: boolean;
-  onNavigate?: (section: string) => void;
+  showTabs?: boolean;
+  onChatBack?: () => void;
   wallet?: PracticeWallet | null;
   onWallet?: (wallet: PracticeWallet) => void;
   onWalletRefresh?: () => void;
 }) {
-  const [kind, setKind] = useState(initial),
+  const [kind, setKind] = useState(initial === 'chat' ? 'post' : initial),
     [items, setItems] = useState<Item[]>([]),
     [pending, setPending] = useState<Item[]>([]),
     [loadError, setLoadError] = useState(''),
@@ -346,19 +335,13 @@ export function Community({
         room={chat}
         token={token}
         user={user}
-        onBack={() => {
-          if (initial === 'chat' && onNavigate) onNavigate('post');
-          else {
-            setChat(null);
-            if (kind === 'chat') change('post');
-          }
-        }}
+        onBack={() => (initial === 'chat' && onChatBack ? onChatBack() : setChat(null))}
       />
     );
   return (
     <div className="column">
       <section className="panel inner">
-        {initial === 'post' && !hideTabs && (
+        {showTabs && initial === 'post' && (
           <div className="feature-tabs">
             {communityTabs.map(([k, l]) => (
               <button
@@ -421,8 +404,10 @@ export function Community({
         {user && kind === 'poll' && (
           <PollComposer key={token} onCreate={save} loading={loading} />
         )}
-        {user && kind === 'dream' && (
-          <DreamComposer key={token} onCreate={save} loading={loading} />
+        {kind === 'dream' && (
+          <p className="muted">
+            Previously saved teams. New entries use the tournament-based Dream XI page.
+          </p>
         )}
         {kind === 'club' && (
           <p className="muted">
@@ -714,24 +699,24 @@ export function FanZone({
   user,
   match,
   score,
-  initial = 'Stadium',
-  hideTabs = false,
+  initialTab = 'Stadium',
+  showTabs = true,
 }: {
   token: string;
   user: User | null;
   match: MatchView | null;
   score: Score | undefined;
-  initial?: string;
-  hideTabs?: boolean;
+  initialTab?: FanFeature;
+  showTabs?: boolean;
 }) {
-  const [tab, setTab] = useState(initial),
+  const [tab, setTab] = useState<FanFeature>(initialTab),
     [counts, setCounts] = useState<Count[]>([]),
     [trophies, setTrophies] = useState<any[]>([]),
     [scenario, setScenario] = useState({ runs: 12, balls: 6, target: 50, scored: 30 }),
     [stand, setStand] = useState('Home');
   const { message, setMessage, loading, run } = useAction();
   useEffect(() => {
-    if (!match) return;
+    if (!match || tab !== 'Stadium') return;
     const refresh = () =>
       api<Count[]>('/community/counts?target=' + match.id)
         .then(setCounts)
@@ -739,7 +724,7 @@ export function FanZone({
     void refresh();
     const t = setInterval(refresh, 2500);
     return () => clearInterval(t);
-  }, [match?.id]);
+  }, [match?.id, tab]);
   useEffect(() => {
     if (tab === 'Trophies' && token)
       void api<any[]>('/community/trophies', token)
@@ -752,24 +737,22 @@ export function FanZone({
     .reduce((a, b) => a + b._count, 0);
   return (
     <div className="column">
-      {(!hideTabs || message) && (
+      {(showTabs || message) && (
         <section className="panel inner">
-          {!hideTabs && (
+          {showTabs && (
             <div className="feature-tabs">
-              {['Stadium', 'Polls', 'Dream XI', 'Quiz', 'Trophies', 'What-if'].map(
-                (t) => (
-                  <button
-                    className={tab === t ? 'primary' : 'secondary'}
-                    key={t}
-                    onClick={() => {
-                      setTab(t);
-                      setMessage('');
-                    }}
-                  >
-                    {t}
-                  </button>
-                ),
-              )}
+              {FAN_FEATURES.map(({ section: t, label }) => (
+                <button
+                  className={tab === t ? 'primary' : 'secondary'}
+                  key={t}
+                  onClick={() => {
+                    setTab(t);
+                    setMessage('');
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           )}
           {message && <p className="notice">{message}</p>}
@@ -849,7 +832,7 @@ export function FanZone({
         <Community key="poll" token={token} user={user} initial="poll" />
       )}
       {tab === 'Dream XI' && (
-        <Community key="dream" token={token} user={user} initial="dream" />
+        <DreamXI key={user?.id || 'guest'} token={user ? token : ''} />
       )}
       {tab === 'Quiz' && <QuizPlayer key={user?.id || 'guest'} token={token} />}
       {tab === 'Trophies' && (

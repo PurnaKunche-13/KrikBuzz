@@ -1,29 +1,90 @@
 const assert = require('node:assert/strict');
 const React = require('react');
 globalThis.React = React;
-const {renderToStaticMarkup} = require('react-dom/server');
-const {FeatureLinks, featureNavigation, defaultFeature} = require('../apps/web/app/feature-navigation.tsx');
-const {Community, FanZone} = require('../apps/web/app/features.tsx');
-const render = (Component, props) => renderToStaticMarkup(React.createElement(Component, props));
-assert.equal(defaultFeature('Community'), 'post');
-assert.equal(defaultFeature('Fan zone'), 'Stadium');
-assert.equal(defaultFeature('Live matches'), '');
-for (const [page, children] of Object.entries(featureNavigation)) {
-  for (const [key, label] of children) {
-    const html = render(FeatureLinks, {page, active:true, section:key, onSelect:()=>{}});
+const { renderToStaticMarkup } = require('react-dom/server');
+const { NavigationList, Sidebar } = require('../apps/web/app/app-navigation.tsx');
+const {
+  MATCH_DAY,
+  COMMUNITY_FEATURES,
+  FAN_FEATURES,
+  ACCOUNT_PAGES,
+  destinationFor,
+} = require('../apps/web/app/navigation-model.ts');
+const { Community, FanZone } = require('../apps/web/app/features.tsx');
+
+const render = (Component, props) =>
+  renderToStaticMarkup(React.createElement(Component, props));
+const props = {
+  active: destinationFor('Live matches'),
+  expanded: { Community: true, 'Fan zone': true },
+  onToggle: () => {},
+  onNavigate: () => {},
+  isAdmin: false,
+};
+const markup = render(NavigationList, props);
+const groups = [
+  ['Community', COMMUNITY_FEATURES],
+  ['Fan zone', FAN_FEATURES],
+];
+assert.equal((markup.match(/class="nav-child /g) || []).length, 14);
+for (const [page, features] of groups) {
+  for (const { section, label } of features) {
+    const html = render(NavigationList, {
+      ...props,
+      active: destinationFor(page, section),
+    });
     assert.equal((html.match(/aria-current="page"/g) || []).length, 1);
-    assert.ok(html.includes(label.replace('&','&amp;')));
+    assert.ok(html.includes('aria-current="page">' + label + '</button>'), label);
   }
 }
-assert.equal(Object.values(featureNavigation).flat().length, 14);
-const chat = render(Community,{initial:'chat',hideTabs:true,token:'',user:null,onNavigate:()=>{}});
-assert.match(chat,/Global fan chat/);
-assert.match(chat,/Sign in to chat/);
-assert.doesNotMatch(chat,/Post title/);
-const club = render(Community,{initial:'club',hideTabs:true,token:'',user:null});
-assert.match(club,/Fan clubs/);
-assert.doesNotMatch(club,/Social feed/);
-const quiz = render(FanZone,{initial:'Quiz',hideTabs:true,token:'',user:null,match:null,score:undefined});
-assert.match(quiz,/Cricket quiz/i);
-assert.doesNotMatch(quiz,/Virtual stadium/);
-console.log('14 direct feature links, active highlights, global chat, club, and quiz rendering passed');
+for (const { page } of [...MATCH_DAY, ...ACCOUNT_PAGES]) {
+  const html = render(NavigationList, { ...props, active: destinationFor(page) });
+  assert.equal((html.match(/aria-current="page"/g) || []).length, 1);
+}
+const collapsed = render(NavigationList, {
+  ...props,
+  expanded: { Community: false, 'Fan zone': false },
+});
+assert.equal((collapsed.match(/aria-expanded="false"/g) || []).length, 2);
+assert.equal((collapsed.match(/class="nav-children" hidden=""/g) || []).length, 2);
+assert.doesNotMatch(markup, /Admin dashboard/);
+assert.match(render(NavigationList, { ...props, isAdmin: true }), /href="\/admin"/);
+const drawer = render(Sidebar, {
+  ...props,
+  visit: 0,
+  open: true,
+  onClose: () => {},
+});
+assert.match(drawer, /sidebar-open/);
+assert.match(drawer, /sidebar-scrim/);
+assert.match(drawer, /id="app-sidebar"/);
+const featureProps = { user: null, token: '', showTabs: false };
+for (const { section, label } of COMMUNITY_FEATURES) {
+  const html = render(Community, { ...featureProps, initial: section });
+  assert.ok(
+    html.includes(section === 'chat' ? 'Global fan chat' : '<h2>' + label + '</h2>'),
+    label,
+  );
+  assert.doesNotMatch(html, /<button[^>]*>Social feed<\/button>/);
+}
+const heads = {
+  Stadium: 'Virtual stadium',
+  Polls: 'Crowd decisions',
+  'Dream XI': 'Dream XI',
+  Quiz: 'Cricket quiz',
+  Trophies: 'Digital trophy cabinet',
+  'What-if': 'What-if chase simulator',
+};
+for (const { section } of FAN_FEATURES) {
+  const html = render(FanZone, {
+    ...featureProps,
+    initialTab: section,
+    match: null,
+    score: undefined,
+  });
+  assert.ok(html.includes(heads[section]), section);
+  assert.doesNotMatch(html, /<button[^>]*>Stadium<\/button>/);
+}
+console.log(
+  'Sidebar render checks passed: 14 direct features, current selection, collapse, drawer, admin link and feature screens',
+);

@@ -48,6 +48,13 @@ export function computePracticeWallet(
   let balance = 0;
   let nextDebit = 0;
   const spend = (debit: PracticeDebit) => {
+    if (debit.kind === 'PRACTICE_DREAM_AWARD') {
+      if (debit.delta > 0) {
+        balance += debit.delta;
+        wallet.earned += debit.delta;
+      }
+      return;
+    }
     if (debit.delta >= 0) return;
     balance += debit.delta;
     if (debit.kind === 'PRACTICE_CLUB_CREATION') wallet.clubSpent -= debit.delta;
@@ -95,8 +102,9 @@ export async function readPracticeWallet(tx: PracticeTx, userId: string) {
   const debits = await tx.ledger.findMany({
     where: {
       userId,
-      kind: { in: ['PRACTICE_REDEMPTION', 'PRACTICE_CLUB_CREATION'] },
-      delta: { lt: 0 },
+      kind: {
+        in: ['PRACTICE_REDEMPTION', 'PRACTICE_CLUB_CREATION', 'PRACTICE_DREAM_AWARD'],
+      },
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { id: true, delta: true, createdAt: true, kind: true },
