@@ -13,14 +13,14 @@ Base URL http://localhost:4000. JSON bodies. Bearer token in Authorization for p
 | GET /predictions | Signed in | Latest 100 predictions |
 | GET /leaderboard | Public | Top 100 fans by current points |
 | GET /rewards | Public | Active catalogue |
-| POST /rewards/redeem | Signed in | {rewardId, requestId:UUID, expectedCost, delivery:{recipientName,mobile,alternateMobile?,addressLine1,addressLine2?,landmark?,city,state,postalCode,country}} |
+| POST /rewards/redeem | Signed in | {rewardId,requestId:UUID} |
 | GET /rewards/orders | Signed in | Redemption history |
 | GET /rewards/ledger | Signed in | Points ledger |
 | GET /admin/overview | Admin | Recent users, matches, count, catalogue, orders |
 | PUT /admin/matches/:id | Admin | {paused:boolean} |
 | POST /admin/rewards | Admin | {name,description,cost,stock,active} |
 | PUT /admin/rewards/:id | Admin | Same body |
-| PUT /admin/orders/:id | Admin | {version,status,courier,trackingNumber,shipmentNote}; current or next delivery stage only |
+| PUT /admin/orders/:id | Admin | {status:"FULFILLED"} |
 
 Socket.IO: connect to API base, emit watch with {matchId}, await acknowledgement, then receive ball events with {id,matchId,sequence,outcome,score,createdAt}. On reconnect join again and GET events after last applied sequence. Ignore duplicates and recover gaps before applying later events. Continue paging at 200 results. For first load fetch snapshot and latest history, then reconcile. Poll snapshots to reflect admin pause/resume. JWT is not required for public match streaming; signed-in writes are REST only.
 
@@ -34,5 +34,3 @@ Outcomes: DOT, ONE, TWO, THREE, FOUR, SIX, WICKET, WIDE, NO_BALL.
 - GET /auth/admin-access: own authenticated account's role and access diagnostic; no administrator allowlist contents.
 - POST /admin/rewards: create product (optional category and HTTPS imageUrl). PUT /admin/rewards/:id requires current version; stale versions return 409. Redemptions increment product version.
 - GET and PUT /admin/platform-update: read/save the public release note/title/active state (ADMIN only). GET /platform/update provides the published announcement without credentials.
-
-See [reward delivery](REWARD-DELIVERY.md) for checkout validation, estimate and shipment status fields.

@@ -79,37 +79,21 @@ try {
   await wait(4000);
   const history = await req('/predictions', 'GET', undefined, token);
   const scored = history.find((p) => p.id === prediction.id);
-  assert(scored && [-3, -2, -1, 0, 10, 20, 30, 40, 50, 60].includes(scored.points));
+  assert(scored && [0, 10, 20, 30, 40, 50, 60].includes(scored.points));
   const ledger = await req('/rewards/ledger', 'GET', undefined, token);
   assert.equal(
-    ledger.length,
-    0,
-    'Demo predictions never credit the practice redemption ledger',
+    ledger.filter((l) => l.reference === 'prediction:' + prediction.id).length,
+    1,
   );
   const me = await req('/auth/me', 'GET', undefined, token);
   assert.equal(me.points, scored.points);
   const rewards = await req('/rewards');
-  const practice = await req('/predictions/wallet', 'GET', undefined, token);
-  assert.equal(practice.available, 0);
-  const expensive = rewards.find((r) => r.cost > practice.available && r.stock > 0);
+  const expensive = rewards.find((r) => r.cost > me.points && r.stock > 0);
   if (expensive)
     await req(
       '/rewards/redeem',
       'POST',
-      {
-        rewardId: expensive.id,
-        requestId: randomUUID(),
-        expectedCost: expensive.cost,
-        delivery: {
-          recipientName: 'Test Fan',
-          mobile: '+91 90000 00000',
-          addressLine1: '12 Example Street',
-          city: 'Example City',
-          state: 'Andhra Pradesh',
-          postalCode: '534001',
-          country: 'India',
-        },
-      },
+      { rewardId: expensive.id, requestId: randomUUID() },
       token,
       400,
     );

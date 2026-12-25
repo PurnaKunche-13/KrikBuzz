@@ -1,5 +1,5 @@
 'use client';
-import { RewardStore } from './reward-store';
+import { rewardImageSrc } from './http';
 import { LivePractice } from './live-practice';
 import {
   PracticeHistory,
@@ -12,6 +12,7 @@ import { googleSignIn, signOut, useSession, completeAuthTiming } from './supabas
 import { BoundaryTotals, MatchReport } from './match-centre';
 import { mergeFast, mergePersisted, detailsBehind } from './live-score-state';
 import { API, configError, request } from './http';
+import { PointsWallet } from './points-wallet';
 import { EmailLogin } from './email-login';
 import { ContractCentre } from './contract-centre';
 import { MatchSummary } from './match-summary';
@@ -24,6 +25,7 @@ import {
   ProfileEditor,
   Notifications,
   Schedule,
+  OverPredictions,
 } from './features';
 import type {
   BallEvent,
@@ -35,6 +37,38 @@ import type {
   PlatformUpdate,
 } from '@krikbuzz/contracts';
 
+type Reward = {
+  id: string;
+  name: string;
+  description: string;
+  cost: number;
+  stock: number;
+  active: boolean;
+  category?: string;
+  imageUrl?: string;
+};
+type Prediction = {
+  id: string;
+  matchId: string;
+  sequence: number;
+  outcome: string;
+  actual?: string;
+  points?: number | null;
+};
+type Order = {
+  id: string;
+  reward: Reward;
+  cost: number;
+  status: string;
+  user?: { name: string };
+};
+type Overview = {
+  users: User[];
+  matches: MatchView[];
+  predictions: number;
+  rewards: Reward[];
+  orders: Order[];
+};
 const outcomes: { key: Outcome; label: string }[] = [
   { key: 'DOT', label: 'Dot' },
   { key: 'ONE', label: '1' },
@@ -46,7 +80,28 @@ const outcomes: { key: Outcome; label: string }[] = [
   { key: 'WIDE', label: 'Wd' },
   { key: 'NO_BALL', label: 'Nb' },
 ];
-
+const ballRewards: Partial<Record<Outcome, number>> = {
+  DOT: 10,
+  ONE: 10,
+  TWO: 20,
+  THREE: 50,
+  FOUR: 30,
+  SIX: 40,
+  WICKET: 50,
+  WIDE: 30,
+  NO_BALL: 60,
+};
+const ballLabels: Partial<Record<Outcome, string>> = {
+  DOT: 'Dot ball',
+  ONE: '1 run',
+  TWO: '2 runs',
+  THREE: '3 runs',
+  FOUR: 'Four',
+  SIX: 'Six',
+  WICKET: 'Wicket',
+  WIDE: 'Wide',
+  NO_BALL: 'No ball',
+};
 const over = (n: number) => Math.floor(n / 6) + '.' + (n % 6);
 const nav = [
   'Live matches',
@@ -60,10 +115,18 @@ const nav = [
   'Notifications',
   'Profile',
 ];
+const subnav: Record<string, string[][]> = {
+  Community: [['post','Social feed'], ['following','Following'], ['short','Cricket shorts'], ['club','Fan clubs'], ['room','Friend rooms'], ['debate','Debate arena'], ['chat','Fan chat'], ['local','Local cricket finder']],
+  'Fan zone': [['Stadium','Virtual stadium & reactions'], ['Polls','Polls'], ['Dream XI','Dream XI'], ['Quiz','Daily cricket quiz'], ['Trophies','Trophies'], ['What-if','What-if simulator']],
+};
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const fmt = (s: string) => s.replaceAll('_', ' ').toLowerCase();
 const cacheKey = (id: string) => 'kb:public:' + id;
 export default function Home() {
+  const [choice, setChoice] = useState<Outcome | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [section, setSection] = useState('');
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({'Community': true, 'Fan zone': true});
   const [page, setPage] = useState('Live matches'),
     [matches, setMatches] = useState<MatchView[]>([]),
     [id, setId] = useState(''),
@@ -72,6 +135,7 @@ export default function Home() {
     [connected, setConnected] = useState(false),
     [deliveryTransport, setDeliveryTransport] = useState(''),
     [offline, setOffline] = useState(false),
+    [now, setNow] = useState(0),
     [tab, setTab] = useState('Scorecard');
   const socketRef = useRef<ReturnType<typeof io> | null>(null);
   const listRef = useRef(false);
@@ -92,8 +156,12 @@ export default function Home() {
     [notice, setNotice] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
-  const [rankMode, setRankMode] = useState<'prediction' | 'quiz'>('prediction');
-  const [rank, setRank] = useState<User[]>([]);
+  const [pred, setPred] = useState<Prediction[]>([]),
+    [rank, setRank] = useState<User[]>([]),
+    [rewards, setRewards] = useState<Reward[]>([]),
+    [orders, setOrders] = useState<Order[]>([]),
+    [admin, setAdmin] = useState<Overview | null>(null),
+    [editing, setEditing] = useState<Reward | null>(null);
   const [platformUpdate, setPlatformUpdate] = useState<PlatformUpdate | null>(null);
   useEffect(() => {
     let active = true;
@@ -144,6 +212,7 @@ export default function Home() {
     persistenceError?: string | null;
     detailError?: string | null;
   } | null>(null);
+  const liveMode = provider?.mode !== 'demo';
   const [practiceSummary, setPracticeSummary] = useState<{
       token: string;
       data: PracticeSummary;
@@ -234,7 +303,8 @@ export default function Home() {
   const cursor = useRef(0),
     snapshot = useRef<MatchView | null>(null),
     history = useRef<BallEvent[]>([]),
-    lastError = useRef('');
+    lastError = useRef(''),
+    redeemKeys = useRef<Record<string, string>>({});
   const notify = (message: string) => {
     setError('');
     setNotice(message);
@@ -244,9 +314,12 @@ export default function Home() {
     setError(err(e));
   };
   useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), liveMode ? 1000 : 100);
     if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production')
       navigator.serviceWorker.register('/sw.js').catch(() => {});
-  }, []);
+    return () => clearInterval(timer);
+  }, [liveMode]);
   const [feedError, setFeedError] = useState(''),
     [fixtureError, setFixtureError] = useState(''),
     [attempt, retry] = useState(0);
@@ -278,9 +351,8 @@ export default function Home() {
         if (cached) {
           const rows: MatchView[] = JSON.parse(cached);
           if (Array.isArray(rows)) {
-            const realRows = rows.filter((m) => m.source === 'sportmonks');
-            setMatches(realRows);
-            setId(realRows[0]?.id || '');
+            setMatches(rows);
+            setId(rows[0]?.id || '');
           }
         }
       } catch {}
@@ -296,7 +368,7 @@ export default function Home() {
           if (!active) return;
           setProvider(status);
           setFeedError('');
-          slow = status.health === 'connected';
+          slow = status.health === 'connected' || status.health === 'demo';
           return status;
         })
         .catch((e) => {
@@ -307,24 +379,23 @@ export default function Home() {
           if (!Array.isArray(rows)) throw Error('Unexpected schedule response.');
           if (!active) return;
           setFixtureError('');
-          const sorted = rows
-            .filter((m) => m.source === 'sportmonks')
-            .sort((a, b) => {
-              const rank = (m: MatchView) =>
-                m.score.status === 'LIVE' ? 0 : m.score.status === 'UPCOMING' ? 1 : 2;
-              return (
-                rank(a) - rank(b) ||
-                (Date.parse(a.startsAt || '') || 0) - (Date.parse(b.startsAt || '') || 0)
-              );
-            });
+          const sorted = [...rows].sort((a, b) => {
+            const rank = (m: MatchView) =>
+              m.score.status === 'LIVE' ? 0 : m.score.status === 'UPCOMING' ? 1 : 2;
+            return (
+              rank(a) - rank(b) || (a.id==='demo'?1:0)-(b.id==='demo'?1:0) ||
+              (Date.parse(a.startsAt || '') || 0) - (Date.parse(b.startsAt || '') || 0)
+            );
+          });
           setMatches((old) => {
             const prior = new Map(old.map((m) => [m.id, m]));
             return sorted.map((m) => mergePersisted(prior.get(m.id) ?? null, m));
           });
           setId((old) => (sorted.some((m) => m.id === old) ? old : sorted[0]?.id || ''));
-          try {
-            localStorage.setItem('kb:real-matches', JSON.stringify(sorted));
-          } catch {}
+          if (sorted.length)
+            try {
+              localStorage.setItem('kb:real-matches', JSON.stringify(sorted));
+            } catch {}
           return sorted.length;
         })
         .catch((e) => {
@@ -369,7 +440,7 @@ export default function Home() {
       best = Infinity;
     try {
       const c = JSON.parse(localStorage.getItem(cacheKey(id)) || 'null');
-      if (c?.match?.source === 'sportmonks') {
+      if (c?.match) {
         snapshot.current = c.match;
         history.current = c.events || [];
         cursor.current = c.events?.at(-1)?.sequence ?? c.match.score.sequence;
@@ -574,7 +645,7 @@ export default function Home() {
     });
     socket.on('ball', apply);
     socket.on('score-update', (p: FastScoreSnapshot) => {
-      if (!active || p.match.source !== 'sportmonks') return;
+      if (!active) return;
       applyFast(p, true);
       setMatches((old) => {
         const i = old.findIndex((m) => m.id === p.matchId);
@@ -663,6 +734,9 @@ export default function Home() {
         setUser(u);
         const timing = completeAuthTiming();
         if (timing) setAuthTiming(timing);
+        // The profile becomes usable immediately; history then loads independently.
+        const p = await request<Prediction[]>('/predictions', token);
+        if (latestToken.current === token) setPred(p);
       } catch (e) {
         if (latestToken.current === token) {
           if (!verified) {
@@ -683,6 +757,8 @@ export default function Home() {
     else {
       setProfileError('');
       setUser(null);
+      setPred([]);
+      setOrders([]);
       setAuthTiming(null);
     }
   }, [refresh, token]);
@@ -696,11 +772,26 @@ export default function Home() {
     );
     return () => clearInterval(t);
   }, [token, refresh]);
+  // Real fixtures do not accept reward-bearing predictions yet. Avoid authentication requests on every live update.
+  useEffect(() => {
+    if (
+      token &&
+      !liveMode &&
+      pred.some(
+        (p) =>
+          p.matchId === id &&
+          p.points == null &&
+          p.sequence <= (match?.score.sequence ?? 0),
+      )
+    )
+      void refresh();
+  }, [token, liveMode, id, match?.score.sequence, refresh]);
   const loadPage = useCallback(async () => {
     try {
-      if (page === 'Leaderboard') {
-        setRankMode('prediction');
-        setRank(await request<User[]>('/leaderboard'));
+      if (page === 'Leaderboard') setRank(await request<User[]>('/leaderboard'));
+      if (page === 'Reward store') {
+        setRewards(await request<Reward[]>('/rewards'));
+        if (token) setOrders(await request<Order[]>('/rewards/orders', token));
       }
     } catch (e) {
       setError(err(e));
@@ -709,7 +800,9 @@ export default function Home() {
   useEffect(() => {
     void loadPage();
   }, [loadPage]);
-  function go(p: string) {
+  function go(p: string, child = '') {
+    setSection(child);
+    if (child) setExpanded(old => ({...old, [p]: true}));
     setMoreOpen(false);
     setPage(p);
     setNotice('');
@@ -745,6 +838,8 @@ export default function Home() {
       .then(() => {
         latestToken.current = '';
         setUser(null);
+        setPred([]);
+        setOrders([]);
         setAuthTiming(null);
         go('Live matches');
       })
@@ -752,6 +847,218 @@ export default function Home() {
       .finally(() => setAuthWork(null));
   }
   const score = match?.score;
+  const secs = match
+    ? Math.max(0, (new Date(match.nextBallAt).getTime() - now) / 1000)
+    : 0;
+  useEffect(() => setChoice(null), [id, score?.sequence]);
+  const currentPrediction = pred.find(
+    (p) => p.matchId === id && p.sequence === (score?.sequence || 0) + 1,
+  );
+  const canPredict =
+    !liveMode &&
+    match?.source === 'demo' &&
+    !!user &&
+    !!score &&
+    !!match &&
+    !offline &&
+    !match.paused &&
+    !match.completedAt &&
+    (!match.startsAt || Date.parse(match.startsAt) <= now) &&
+    secs > 0 &&
+    !currentPrediction &&
+    !busy;
+  function predict(outcome: Outcome) {
+    if (!score) return;
+    void action(async () => {
+      const p = await request<Prediction>('/predictions', token, 'POST', {
+        matchId: id,
+        sequence: score.sequence + 1,
+        outcome,
+      });
+      setPred((old) => [p, ...old]);
+      notify('Prediction locked for event #' + p.sequence);
+    });
+  }
+  const [thirdChoice, setThirdChoice] = useState<Outcome | null>(null);
+  const thirdTarget = (score?.sequence ?? 0) + 3;
+  useEffect(() => setThirdChoice(null), [id, thirdTarget]);
+  const thirdLocked = pred.find((p) => p.matchId === id && p.sequence === thirdTarget);
+  const thirdPending = pred.filter(
+    (p) => p.matchId === id && p.points == null && p.sequence > (score?.sequence ?? 0),
+  );
+  const thirdEnabled =
+    !liveMode &&
+    match?.source === 'demo' &&
+    !!user &&
+    !!score &&
+    !!match &&
+    !offline &&
+    !match.paused &&
+    !match.completedAt &&
+    (!match.startsAt || Date.parse(match.startsAt) <= now) &&
+    secs > 0 &&
+    !thirdLocked &&
+    !busy;
+  const thirdCard = match &&
+    score &&
+    score.status === 'LIVE' &&
+    !match.completedAt &&
+    (!match.startsAt || Date.parse(match.startsAt) <= now) && (
+      <section className="panel prediction third-prediction">
+        <div className="section-head">
+          <div>
+            <p className="eyebrow">
+              {liveMode ? 'LIVE PREDICTIONS' : 'SIMULATOR PREDICTIONS'}
+            </p>
+            <h2>Predict the 3rd upcoming ball</h2>
+          </div>
+          <span className="points">
+            {user?.points ?? 0} {liveMode ? 'redeemable pts' : 'pts'}
+          </span>
+        </div>
+        <div className="third-track">
+          {[0, 1, 2, 3].map((n) => (
+            <div key={n} className={n === 3 ? 'target' : ''}>
+              <small>{['Current', 'Next', 'Second', 'Target'][n]}</small>
+              <strong>
+                {n === 0
+                  ? over(score.legalBalls)
+                  : liveMode
+                    ? '+' + n
+                    : '#' + (score.sequence + n)}
+              </strong>
+            </div>
+          ))}
+        </div>
+        <p className="muted">
+          {liveMode
+            ? 'Entries closed: the provider does not supply a verified pre-delivery cutoff.'
+            : thirdLocked
+              ? 'Prediction locked: ' + fmt(thirdLocked.outcome)
+              : !user
+                ? 'Sign in to predict.'
+                : 'Predict the third delivery event, including wides and no balls.'}
+        </p>
+        <div className="outcome-grid v15-grid">
+          {outcomes.map((o) => (
+            <button
+              key={o.key}
+              disabled={!thirdEnabled}
+              className={
+                (thirdLocked?.outcome ?? thirdChoice) === o.key ? 'selected' : ''
+              }
+              aria-pressed={(thirdLocked?.outcome ?? thirdChoice) === o.key}
+              onClick={() => setThirdChoice(o.key)}
+            >
+              <strong>{o.label}</strong>
+              <b>{ballLabels[o.key]}</b>
+              <small>+{ballRewards[o.key]} pts</small>
+            </button>
+          ))}
+        </div>
+        {!user ? (
+          <button className="secondary wide" onClick={() => go('Profile')}>
+            Sign in to predict
+          </button>
+        ) : (
+          <button
+            className="primary wide"
+            disabled={!thirdEnabled || !thirdChoice}
+            onClick={() => {
+              if (!thirdChoice) return;
+              void action(async () => {
+                const p = await request<Prediction>('/predictions', token, 'POST', {
+                  matchId: id,
+                  sequence: thirdTarget,
+                  outcome: thirdChoice,
+                  ahead: 3,
+                });
+                setPred((old) => [p, ...old]);
+                notify('Prediction locked for event #' + p.sequence);
+              });
+            }}
+          >
+            {thirdLocked
+              ? 'Prediction locked'
+              : thirdChoice
+                ? 'Confirm · +' + ballRewards[thirdChoice] + ' pts'
+                : 'Select your prediction'}
+          </button>
+        )}
+        {thirdPending.map((p) => (
+          <small key={p.id} className="muted">
+            Locked event #{p.sequence}: {fmt(p.outcome)}
+          </small>
+        ))}
+        {!liveMode && (
+          <small className="muted">
+            {thirdLocked ? 'Waiting for result' : secs.toFixed(1) + 's to confirm'}
+          </small>
+        )}
+      </section>
+    );
+  const predictionCard = (
+    <section className={'panel prediction' + (liveMode && match?.source === 'sportmonks' ? ' real-next-ball-card' : '')}>
+      <div className="section-head">
+        <div>
+          <p className="eyebrow">{liveMode ? 'REAL CRICKET' : 'SIMULATOR'}</p>
+          <h2>Predict the next ball</h2>
+        </div>
+        <span className="points">
+          {user?.points ?? 0} {liveMode ? 'redeemable pts' : 'pts'}
+        </span>
+      </div>
+      <p className="muted">
+        {liveMode
+          ? 'Entries closed: a verified pre-delivery cutoff is not available.'
+          : currentPrediction
+            ? 'Locked: ' + fmt(currentPrediction.outcome)
+            : !user
+              ? 'Sign in to play.'
+              : offline
+                ? 'Reconnect to predict.'
+                : 'Select an outcome and confirm before the deadline.'}
+      </p>
+      <div className="outcome-grid v15-grid">
+        {outcomes.map((o) => (
+          <button
+            key={o.key}
+            className={(currentPrediction?.outcome ?? choice) === o.key ? 'selected' : ''}
+            disabled={!canPredict}
+            aria-pressed={(currentPrediction?.outcome ?? choice) === o.key}
+            onClick={() => setChoice(o.key)}
+          >
+            <b>{ballLabels[o.key]}</b>
+            <small>+{ballRewards[o.key]} pts</small>
+          </button>
+        ))}
+      </div>
+      {!liveMode && (
+        <>
+          <div className="progress">
+            <div style={{ width: (Math.min(3, secs) / 3) * 100 + '%' }} />
+          </div>
+          <small className="muted">
+            {currentPrediction ? 'Waiting for result' : secs.toFixed(1) + 's remaining'}
+          </small>
+          <button
+            className="primary wide"
+            disabled={!canPredict || !choice}
+            onClick={() => {
+              if (choice) predict(choice);
+            }}
+          >
+            Confirm {choice ? ' · +' + ballRewards[choice] + ' pts' : ''}
+          </button>
+        </>
+      )}
+      {!user && (
+        <button className="secondary wide" onClick={() => go('Profile')}>
+          Sign in to play
+        </button>
+      )}
+    </section>
+  );
 
   return (
     <div className={page === 'Live matches' ? 'shell live-match-shell' : 'shell'}>
@@ -768,18 +1075,21 @@ export default function Home() {
           </div>
         </div>
         <div className="navlabel">MATCH DAY</div>
+        <nav className="sidebar-menu" aria-label="All features">
         {nav.map((p, i) => (
-          <button
-            key={p}
-            className={'nav ' + (page === p ? 'active' : '')}
-            onClick={() => go(p)}
-          >
-            <span className="navicon">
-              {['◉', '▦', '⌁', '▥', '◇', '◎', '✦', '✧', '◌', '○', '⚙'][i]}
-            </span>
-            {p}
-          </button>
+          <div key={p} className="nav-group">
+            <div className="nav-parent">
+              <button className={'nav ' + (page === p ? 'active' : '')} onClick={() => go(p, subnav[p]?.[0][0] || '')}>
+                <span className="navicon">{['◉','▦','⌁','▥','◇','◎','✦','✧','◌','○'][i]}</span>{p}
+              </button>
+              {subnav[p] && <button className="nav-toggle" aria-label={`${expanded[p] ? 'Collapse' : 'Expand'} ${p}`} aria-expanded={!!expanded[p]} onClick={() => setExpanded(old => ({...old,[p]: !old[p]}))}>{expanded[p] ? '⌄' : '›'}</button>}
+            </div>
+            {subnav[p] && expanded[p] && <div className="nav-children">
+              {subnav[p].map(([key,label]) => <button key={key} className={'nav nav-child ' + (page === p && (section || subnav[p][0][0]) === key ? 'active' : '')} onClick={() => go(p,key)}>{label}</button>)}
+            </div>}
+          </div>
         ))}
+        </nav>
         {user?.role === 'ADMIN' && (
           <a className="nav" href="/admin">
             ⚙ Admin dashboard
@@ -790,7 +1100,7 @@ export default function Home() {
           <span>
             Development release
             <br />
-            <small>v0.18.1 · Real cricket</small>
+            <small>v0.16.1 · {liveMode ? 'Real cricket' : 'Simulator'}</small>
           </span>
         </div>
       </aside>
@@ -805,10 +1115,7 @@ export default function Home() {
             <span
               className={
                 'livebadge ' +
-                (connected &&
-                !offline &&
-                provider?.mode === 'real' &&
-                provider?.health === 'connected'
+                (connected && !offline && (!liveMode || match?.source==='demo' || provider?.health === 'connected')
                   ? ''
                   : 'dim')
               }
@@ -818,23 +1125,35 @@ export default function Home() {
                 ? 'API unavailable'
                 : offline
                   ? 'Offline cache'
-                  : provider?.mode !== 'real'
-                    ? 'Real feed unavailable'
-                    : socketError
-                      ? 'Reconnecting'
-                      : provider?.health === 'connected'
+                  : socketError
+                    ? 'Reconnecting'
+                    : match?.source==='demo'
+                      ? connected?'Demo connected':'Reconnecting'
+                    : liveMode
+                      ? provider?.health === 'connected'
                         ? connected
-                          ? 'Feed connected'
+                          ? provider.liveSource === 'fixtures-fallback'
+                            ? 'Fixture feed connected'
+                            : 'Feed connected'
                           : 'Connecting socket'
                         : provider?.health === 'unconfigured'
                           ? 'API key needed'
                           : provider?.health === 'degraded'
                             ? 'Feed unavailable'
-                            : 'Connecting feed'}
+                            : 'Connecting feed'
+                      : connected
+                        ? 'Demo connected'
+                        : 'Reconnecting'}
             </span>
             {user ? (
               <button className="account" onClick={() => go('Profile')}>
-                <b>{wallet ? wallet.available + ' practice pts' : 'Practice pts …'}</b>
+                <b>
+                  {liveMode
+                    ? wallet
+                      ? wallet.available + ' practice pts'
+                      : 'Practice pts …'
+                    : user.points + ' pts'}
+                </b>
                 <span className="avatar">{user.name[0].toUpperCase()}</span>
               </button>
             ) : (
@@ -887,12 +1206,11 @@ export default function Home() {
           <>
             <div className="intro">
               <div>
-                <p className="eyebrow">REAL CRICKET</p>
+                <p className="eyebrow">{liveMode ? 'REAL CRICKET' : 'SIMULATOR MODE'}</p>
                 <h2>Every ball. Every moment.</h2>
                 <p>
-                  {provider?.mode === 'demo'
-                    ? 'Real cricket feed is not configured.'
-                    : feedError || fixtureError
+                  {liveMode
+                    ? feedError || fixtureError
                       ? 'Unable to load current cricket data. Check the connection message above.'
                       : provider?.health === 'unconfigured'
                         ? 'Set SPORTMONKS_API_TOKEN in the server .env to connect real cricket data.'
@@ -909,10 +1227,11 @@ export default function Home() {
                                 : '') +
                               'Last feed sync ' +
                               new Date(provider.lastSuccess).toLocaleTimeString()
-                            : 'Waiting for the first cricket data sync.'}
+                            : 'Waiting for the first cricket data sync.'
+                    : 'Simulated practice matches. No official live scores.'}
                 </p>
               </div>
-              <span className="simtag">SPORTMONKS</span>
+              <span className="simtag">{liveMode ? 'SPORTMONKS' : 'SIMULATION'}</span>
             </div>
             <div className="match-strip">
               {(matches.length ? matches : match ? [match] : []).map((m) => (
@@ -922,7 +1241,12 @@ export default function Home() {
                   onClick={() => setId(m.id)}
                 >
                   <small>
-                    {m.name} · {m.providerState || m.score.status}
+                    {m.name} ·{' '}
+                    {m.source === 'sportmonks'
+                      ? m.providerState || m.score.status
+                      : m.paused
+                        ? 'PAUSED'
+                        : 'DEMO'}
                   </small>
                   <strong>
                     {m.teamA} <span>vs</span> {m.teamB}
@@ -948,10 +1272,20 @@ export default function Home() {
                   </div>
                   <span className="livebadge">
                     <i />
-                    {match?.providerState || score?.status || 'Waiting'}
+                    {match?.source === 'sportmonks'
+                      ? match.providerState || score?.status
+                      : match?.paused
+                        ? 'Paused'
+                        : match?.startsAt && Date.parse(match.startsAt) > now
+                          ? 'Upcoming'
+                          : score?.status === 'COMPLETE'
+                            ? 'Complete'
+                            : match
+                              ? 'Demo live'
+                              : 'Waiting'}
                   </span>
                 </div>
-                {match?.source === 'sportmonks' && (
+                {liveMode && match?.source === 'sportmonks' && (
                   <details className="feed-timing">
                     <summary>
                       {connected
@@ -1094,7 +1428,9 @@ export default function Home() {
               </section>
               <div className="live-match-side">
                 <div className="live-match-pickers">
-                  {match?.source === 'sportmonks' && (
+                  {match && <ContractCentre key={match.id} match={match} token={user?token:''} onSignIn={()=>go('Profile')}/>}
+                  {!liveMode && match?.id!=='demo' && predictionCard}
+                  {liveMode && match?.source === 'sportmonks' ? (
                     <LivePractice
                       key={match.id}
                       match={match}
@@ -1104,17 +1440,12 @@ export default function Home() {
                       onWallet={onPracticeWallet}
                       onConfirmed={onPracticeConfirmed}
                     />
-                  )}
+                  ) : match?.id!=='demo' ? (
+                    thirdCard
+                  ) : null}
+                  {liveMode && match?.source==='sportmonks' && predictionCard}
                 </div>
                 <div className="live-match-extras">
-                  {match?.source === 'sportmonks' && (
-                    <ContractCentre
-                      key={match.id}
-                      match={match}
-                      token={user ? token : ''}
-                      onSignIn={() => go('Profile')}
-                    />
-                  )}
                   <section className="panel inner">
                     <p className="eyebrow">MATCH ROOM</p>
                     <h3>Stay in the game</h3>
@@ -1252,13 +1583,47 @@ export default function Home() {
                     onRefresh={onPracticeConfirmed}
                   />
                 )}
-                {!user && (
-                  <section className="panel inner">
-                    <p>Sign in to see your history.</p>
-                  </section>
-                )}
+                <section className="panel inner">
+                  <h2>
+                    {liveMode ? 'Redeemable prediction history' : 'My prediction history'}
+                  </h2>
+                  {!user ? (
+                    <p className="muted">Sign in to see your history.</p>
+                  ) : pred.length ? (
+                    pred.map((p) => (
+                      <div key={p.id} className="listrow">
+                        <div>
+                          <b>
+                            {p.matchId} · Event #{p.sequence}
+                          </b>
+                          <small>
+                            {fmt(p.outcome)} ·{' '}
+                            {p.actual ? 'Actual: ' + fmt(p.actual) : 'Pending'}
+                          </small>
+                        </div>
+                        <strong
+                          className={
+                            (p.points ?? 0) > 0
+                              ? 'accent'
+                              : p.points != null && p.points <= 0
+                                ? 'negative'
+                                : ''
+                          }
+                        >
+                          {p.points == null
+                            ? 'Pending'
+                            : p.points > 0
+                              ? '+' + p.points
+                              : p.points}
+                        </strong>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="muted">No predictions yet.</p>
+                  )}
+                </section>
               </div>
-              {match?.source === 'sportmonks' ? (
+              {liveMode && match?.source === 'sportmonks' ? (
                 <LivePractice
                   key={match.id}
                   match={match}
@@ -1268,7 +1633,9 @@ export default function Home() {
                   onWallet={onPracticeWallet}
                   onConfirmed={onPracticeConfirmed}
                 />
-              ) : null}
+              ) : (
+                predictionCard
+              )}
             </div>
           </>
         )}
@@ -1279,23 +1646,17 @@ export default function Home() {
               <div className="feature-tabs">
                 <button
                   className="secondary"
-                  onClick={() => {
-                    setRankMode('prediction');
-                    void request<User[]>('/leaderboard?mode=prediction')
-                      .then(setRank)
-                      .catch(fail);
-                  }}
+                  onClick={() =>
+                    void request<User[]>('/leaderboard?mode=prediction').then(setRank)
+                  }
                 >
-                  Practice points earned
+                  Prediction points
                 </button>
                 <button
                   className="secondary"
-                  onClick={() => {
-                    setRankMode('quiz');
-                    void request<User[]>('/leaderboard?mode=quiz')
-                      .then(setRank)
-                      .catch(fail);
-                  }}
+                  onClick={() =>
+                    void request<User[]>('/leaderboard?mode=quiz').then(setRank)
+                  }
                 >
                   Quiz wins
                 </button>
@@ -1306,9 +1667,7 @@ export default function Home() {
                 <div className="listrow" key={u.id}>
                   <span className="rank">#{i + 1}</span>
                   <strong className="grow">{u.name}</strong>
-                  <b className="accent">
-                    {u.points} {rankMode === 'quiz' ? 'wins' : 'pts'}
-                  </b>
+                  <b className="accent">{u.points} pts</b>
                 </div>
               ))
             ) : (
@@ -1317,27 +1676,86 @@ export default function Home() {
           </section>
         )}
         {page === 'Reward store' && (
-          <RewardStore
-            key={user?.id || 'guest'}
-            user={user}
-            token={user ? token : ''}
-            wallet={wallet}
-            onWallet={onPracticeWallet}
-            onRefreshWallet={onPracticeConfirmed}
-            onSignIn={() => go('Profile')}
-          />
+          <>
+            <div className="section-head">
+              <h2>Redeem cricket rewards</h2>
+              <b className="accent">{user?.points ?? 0} redeemable pts available</b>
+            </div>
+            <p className="muted">
+              Points only. Reward inventory is configured by the administrator; physical
+              fulfillment is manual.
+            </p>
+            <div className="reward-grid">
+              {rewards.map((r) => (
+                <section key={r.id} className="panel inner">
+                  <div className="rewardart">
+                    {rewardImageSrc(r.imageUrl) ? (
+                      <img
+                        src={rewardImageSrc(r.imageUrl)}
+                        alt={r.name}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                      />
+                    ) : r.name.toLowerCase().includes('jersey') ? (
+                      '♧'
+                    ) : (
+                      '◇'
+                    )}
+                  </div>
+                  <small className="muted">{r.category || 'Cricket'}</small>
+                  <h3>{r.name}</h3>
+                  <p className="muted">{r.description}</p>
+                  <div className="section-head">
+                    <b className="accent">{r.cost} pts</b>
+                    <small>{r.stock} in stock</small>
+                  </div>
+                  <button
+                    className="primary wide"
+                    disabled={!user || user.points < r.cost || !r.stock || busy}
+                    onClick={() =>
+                      void action(async () => {
+                        const key =
+                          redeemKeys.current[r.id] ||
+                          (redeemKeys.current[r.id] = crypto.randomUUID());
+                        await request('/rewards/redeem', token, 'POST', {
+                          rewardId: r.id,
+                          requestId: key,
+                        });
+                        delete redeemKeys.current[r.id];
+                        await refresh();
+                        await loadPage();
+                        notify('Reward redeemed. Order created.');
+                      })
+                    }
+                  >
+                    Redeem
+                  </button>
+                </section>
+              ))}
+            </div>
+            <section className="panel inner">
+              <h2>My orders</h2>
+              {orders.length ? (
+                orders.map((o) => (
+                  <div className="listrow" key={o.id}>
+                    <b>{o.reward.name}</b>
+                    <span>
+                      {o.cost} pts · {o.status}
+                    </span>
+                  </div>
+                ))
+              ) : (
+                <p className="muted">No orders yet.</p>
+              )}
+            </section>
+          </>
         )}
-        {page === 'Community' && (
-          <Community
-            token={token}
-            user={user}
-            wallet={wallet}
-            onWallet={onPracticeWallet}
-            onWalletRefresh={onPracticeConfirmed}
-          />
-        )}
+        {page === 'Community' && <Community key={section || 'post'} initial={section || 'post'} hideTabs token={token} user={user} />}
         {page === 'Fan zone' && (
-          <FanZone token={token} user={user} match={match} score={score} />
+          <FanZone key={section || 'Stadium'} initial={section || 'Stadium'} hideTabs token={token} user={user} match={match} score={score} />
         )}
         {page === 'AI analyst' && (
           <Analyst token={token} match={match} score={score} events={events} />
@@ -1351,6 +1769,9 @@ export default function Home() {
               go('Live matches');
             }}
           />
+        )}
+        {page === 'Predictions' && (
+          <OverPredictions token={token} match={match} score={score} />
         )}
         {page === 'Profile' && user && (
           <PracticeWalletPanel
@@ -1376,6 +1797,10 @@ export default function Home() {
                   <div>
                     <small>PRACTICE POINTS</small>
                     <strong>{wallet?.available ?? '—'}</strong>
+                  </div>
+                  <div>
+                    <small>REDEEMABLE POINTS</small>
+                    <strong>{user.points}</strong>
                   </div>
                   <div>
                     <small>LIVE PICKS</small>
@@ -1425,23 +1850,29 @@ export default function Home() {
                   </>
                 ) : (
                   <>
-                    <EmailLogin />
-                    <button
-                      className="secondary wide"
-                      disabled={!ready || !!authWork}
-                      onClick={login}
-                    >
-                      {authWork === 'login'
-                        ? 'Opening Google…'
-                        : !ready
-                          ? 'Checking session…'
-                          : 'Continue with Google'}
-                    </button>
+                  <EmailLogin/>
+                  <button
+                    className="secondary wide"
+                    disabled={!ready || !!authWork}
+                    onClick={login}
+                  >
+                    {authWork === 'login'
+                      ? 'Opening Google…'
+                      : !ready
+                        ? 'Checking session…'
+                        : 'Continue with Google'}
+                  </button>
                   </>
                 )}
               </>
             )}
           </section>
+        )}
+        {(page === 'Predictions' || (page === 'Profile' && user)) && (
+          <PointsWallet
+            token={token}
+            revision={pred.map((p) => p.id + ':' + p.points).join(',')}
+          />
         )}
         {page === 'Profile' && user && <ProfileEditor token={token} />}
         <nav className="mobile-bottom" aria-label="Main navigation">
@@ -1451,7 +1882,7 @@ export default function Home() {
             ['Community', '◎', 'Social'],
             ['Reward store', '◇', 'Rewards'],
           ].map(([p, icon, label]) => (
-            <button key={p} className={page === p ? 'active' : ''} onClick={() => go(p)}>
+            <button key={p} className={page === p ? 'active' : ''} onClick={() => p === 'Community' ? setMoreOpen(v => !v) : go(p)}>
               <span>{icon}</span>
               {label}
             </button>
@@ -1475,12 +1906,13 @@ export default function Home() {
             {nav
               .filter(
                 (p) =>
-                  !['Live matches', 'Schedule', 'Community', 'Reward store'].includes(p),
+                  !['Live matches', 'Schedule', 'Reward store'].includes(p),
               )
               .map((p) => (
-                <button key={p} className="secondary" onClick={() => go(p)}>
-                  {p}
-                </button>
+                <div key={p} className="mobile-nav-group">
+                  <button className="secondary" onClick={() => go(p, subnav[p]?.[0][0] || '')}>{p}</button>
+                  {subnav[p]?.map(([key,label]) => <button key={key} className={'secondary mobile-nav-child ' + (page === p && section === key ? 'active' : '')} onClick={() => go(p,key)}>{label}</button>)}
+                </div>
               ))}
             {user?.role === 'ADMIN' && (
               <a className="secondary" href="/admin">
@@ -1489,7 +1921,10 @@ export default function Home() {
             )}
           </div>
         )}
-        <footer>Krikbuzz Live · Development build · Sportmonks cricket data</footer>
+        <footer>
+          Krikbuzz Live · Development build ·{' '}
+          {liveMode ? 'Sportmonks cricket data' : 'Simulator mode'}
+        </footer>
       </main>
     </div>
   );

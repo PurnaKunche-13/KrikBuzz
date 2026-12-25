@@ -1,5 +1,3 @@
-> **v0.16.2 update:** The practice-point balance is now used for product redemption. Public real cricket has no simulator or legacy points display. These historical notes describe earlier releases; the feed still lacks verifiable pre-delivery timing. The current practice game is free, not a verified timed contest or cash wager.
-
 # Live match practice predictions — v0.15.5
 
 In the real match centre and Predictions page, Google-authenticated fans can choose one of nine outcomes and confirm once for the third recorded delivery after the latest coherent provider snapshot. Wides and no-balls count as deliveries; the target is not three legal balls ahead. The current score display still uses legal overs.

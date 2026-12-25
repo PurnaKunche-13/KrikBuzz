@@ -1,9 +1,6 @@
 'use client';
 export type PracticeWallet = {
   available: number;
-  redeemed: number;
-  clubSpent?: number;
-  correctionOffset: number;
   earned: number;
   deducted: number;
   correct: number;
@@ -72,7 +69,9 @@ export function PracticeWalletPanel({
           Refresh
         </button>
       </div>
-      <p className="muted">Use your live-match practice points in the Reward store.</p>
+      <p className="muted">
+        Live-match practice points only · not redeemable for products
+      </p>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -96,25 +95,10 @@ export function PracticeWalletPanel({
               <strong>{wallet.deducted ? -wallet.deducted : 0}</strong>
             </div>
             <div>
-              <small>REDEEMED</small>
-              <strong>{wallet.redeemed.toLocaleString()}</strong>
-            </div>
-            <div>
-              <small>CLUB CREATION</small>
-              <strong>{(wallet.clubSpent ?? 0).toLocaleString()}</strong>
-            </div>
-            <div>
               <small>ACCURACY</small>
               <strong>{accuracy}</strong>
             </div>
           </div>
-          {wallet.correctionOffset > 0 && (
-            <p className="muted">
-              A corrected result adjusted previously spent points. The next{' '}
-              {wallet.correctionOffset} earned points offset the adjustment; your
-              available balance stays at zero until then.
-            </p>
-          )}
           <p className="muted">
             Incorrect predictions deduct up to 3 available points. Your balance cannot go
             below zero.

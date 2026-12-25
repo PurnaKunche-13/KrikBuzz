@@ -64,7 +64,6 @@ test('real-match practice confirmation, duplicate lock, settlement, replay and c
     });
   const db: any = {
     $queryRaw: async () => [],
-    ledger: { findMany: async () => [] },
     match: {
       findUnique: async () => match,
       findMany: async () => [{ id: 'sm-1', teamA: 'Team A', teamB: 'Team B' }],
@@ -171,5 +170,5 @@ test('real-match practice confirmation, duplicate lock, settlement, replay and c
     ['6'],
   );
   assert.equal((await c.practiceSummary(req, '1')).wallet.available, 0);
-  // No legacy wallet mutation or ledger write adapter exists; accidental crediting would throw.
+  // No wallet or ledger adapter exists in this test; accidental crediting would throw.
 });

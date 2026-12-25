@@ -37,7 +37,7 @@ class Health {
         await Promise.all([this.db.$queryRaw`SELECT 1`, this.fast.ping()]);
         return {
           status: 'ok',
-          release: '0.18.1',
+          release: '0.16.1',
           deployment: process.env.KB_SINGLE_SITE === 'true' ? 'combined' : 'api',
         };
       } catch {
@@ -109,11 +109,7 @@ async function main() {
   app.enableShutdownHooks();
   if (process.env.KB_SINGLE_SITE === 'true')
     await (await import('./site')).attachSite(app);
-  else
-    app.use((req: any, _res: any, next: () => void) => {
-      if (req.url.startsWith('/api/')) req.url = req.url.slice(4);
-      next();
-    });
+  else app.use((req:any,_res:any,next:()=>void)=>{if(req.url.startsWith('/api/'))req.url=req.url.slice(4);next();});
   const db = app.get(Db);
   await app.get(AuthService).provisionAdmin();
   if (cricketMode() === 'demo')

@@ -62,16 +62,6 @@ test('correction replaces one result rather than double-crediting and recomputes
 });
 test('wallet query is account-scoped and ordered by stable first settlement', async () => {
   const db: any = {
-    ledger: {
-      findMany: async (args: any) => {
-        assert.deepEqual(args.where.kind.in, [
-          'PRACTICE_REDEMPTION',
-          'PRACTICE_CLUB_CREATION',
-        ]);
-        assert.equal(args.where.userId, 'u');
-        return [];
-      },
-    },
     practicePrediction: {
       findMany: async (args: any) => {
         assert.equal(args.where.userId, 'u');
@@ -85,27 +75,4 @@ test('wallet query is account-scoped and ordered by stable first settlement', as
     },
   };
   assert.equal((await readPracticeWallet(db, 'u')).wallet.available, 27);
-});
-
-test('redemption is replayed before subsequent wrong predictions', () => {
-  const rows = [
-    { ...p('first', 10), settledAt: new Date(100) },
-    { ...p('wrong', -3), settledAt: new Date(300) },
-    { ...p('later', 20), settledAt: new Date(400) },
-  ];
-  const debits = [{ id: 'spend', delta: -9, createdAt: new Date(200) }];
-  const { wallet, applied } = computePracticeWallet(rows, debits);
-  assert.equal(wallet.available, 20);
-  assert.equal(wallet.redeemed, 9);
-  assert.equal(wallet.deducted, 1);
-  assert.equal(applied.get('wrong')?.appliedPoints, -1);
-  const corrected = computePracticeWallet(
-    [{ ...rows[0], points: -3, status: 'INCORRECT' }, ...rows.slice(1)],
-    debits,
-  );
-  assert.equal(corrected.wallet.available, 11);
-  assert.equal(corrected.wallet.redeemed, 9);
-  assert.equal(corrected.wallet.deducted, 0);
-  assert.equal(corrected.wallet.correctionOffset, 0);
-  assert.equal(computePracticeWallet([rows[1]], debits).wallet.correctionOffset, 9);
 });

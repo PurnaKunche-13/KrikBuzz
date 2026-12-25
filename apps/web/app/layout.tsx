@@ -25,7 +25,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     <html
       lang="en"
       data-api={api}
-      data-release="0.18.1"
+      data-release="0.16.1"
       data-auth-url={url}
       data-auth-key={key?.startsWith('sb_publishable_') ? key : undefined}
     >

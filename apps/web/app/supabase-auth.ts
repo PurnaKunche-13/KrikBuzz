@@ -17,11 +17,7 @@ export function supabase() {
     },
   }));
 }
-export function setEmailSession(token: string) {
-  if (token) sessionStorage.setItem('kb:email-session', token);
-  else sessionStorage.removeItem('kb:email-session');
-  window.dispatchEvent(new Event('kb:email-session'));
-}
+export function setEmailSession(token:string){if(token)sessionStorage.setItem('kb:email-session',token);else sessionStorage.removeItem('kb:email-session');window.dispatchEvent(new Event('kb:email-session'));}
 export async function googleSignIn(destination: '/' | '/admin') {
   setEmailSession('');
   const c = supabase();
@@ -43,9 +39,7 @@ export async function googleSignIn(destination: '/' | '/admin') {
   }
 }
 export async function signOut() {
-  const local = sessionStorage.getItem('kb:email-session');
-  setEmailSession('');
-  if (local) return;
+  const local=sessionStorage.getItem('kb:email-session');setEmailSession('');if(local)return;
   const c = supabase();
   if (c) {
     const { error } = await c.auth.signOut({ scope: 'global' });
@@ -74,27 +68,21 @@ export function useSession() {
     [error, setError] = useState('');
   useEffect(() => {
     let alive = true;
-    const local = () => sessionStorage.getItem('kb:email-session') || '';
-    const onEmail = () => {
-      setToken(local());
-      setReady(true);
-      setError('');
-    };
-    window.addEventListener('kb:email-session', onEmail);
-    if (local()) {
-      onEmail();
-    }
+    const local=()=>sessionStorage.getItem('kb:email-session')||'';
+    const onEmail=()=>{setToken(local());setReady(true);setError('');};
+    window.addEventListener('kb:email-session',onEmail);
+    if(local()){onEmail();}
     let c: SupabaseClient | null;
     try {
       c = supabase();
     } catch (e) {
       setError(String(e));
       setReady(true);
-      return () => window.removeEventListener('kb:email-session', onEmail);
+      return ()=>window.removeEventListener('kb:email-session',onEmail);
     }
     if (!c) {
       setReady(true);
-      return () => window.removeEventListener('kb:email-session', onEmail);
+      return ()=>window.removeEventListener('kb:email-session',onEmail);
     }
     // INITIAL_SESSION is emitted after Supabase loads its persisted session.
     // Do not issue a second getSession request racing the subscription.
@@ -104,7 +92,7 @@ export function useSession() {
     } = c.auth.onAuthStateChange((_event, session) => {
       if (alive) {
         initialized = true;
-        setToken(local() || session?.access_token || '');
+        setToken(local()||session?.access_token || '');
         setReady(true);
         setError('');
       }
@@ -118,8 +106,7 @@ export function useSession() {
       }
     }, 8000);
     return () => {
-      alive = false;
-      window.removeEventListener('kb:email-session', onEmail);
+      alive = false;window.removeEventListener('kb:email-session',onEmail);
       clearTimeout(timeout);
       subscription.unsubscribe();
     };

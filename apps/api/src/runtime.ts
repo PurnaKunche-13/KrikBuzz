@@ -7,20 +7,17 @@ export function checkConfig(env: NodeJS.ProcessEnv) {
   if (!env.KB_ROLE && !env.RENDER) return;
   if (!['api', 'worker', 'combined'].includes(env.KB_ROLE || ''))
     throw Error('Set KB_ROLE to api, worker or combined');
-  const demo = env.CRICKET_DATA_MODE === 'demo';
+  const demo=env.CRICKET_DATA_MODE==='demo';
   const required = [
     'DATABASE_URL',
     'REDIS_URL',
     ...(env.KB_ROLE === 'worker'
       ? []
-      : demo
-        ? ['AUTH_JWT_SECRET', 'WEB_ORIGINS']
-        : ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'WEB_ORIGINS']),
+      : demo ? ['AUTH_JWT_SECRET','WEB_ORIGINS'] : ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'WEB_ORIGINS']),
     ...(env.KB_ROLE === 'api' || demo ? [] : ['SPORTMONKS_API_TOKEN']),
   ];
   for (const k of required) if (!env[k]?.trim()) throw Error('Missing ' + k);
-  if (!['real', 'demo'].includes(env.CRICKET_DATA_MODE || ''))
-    throw Error('Choose real or demo data mode');
+  if (!['real','demo'].includes(env.CRICKET_DATA_MODE||'')) throw Error('Choose real or demo data mode');
   if (env.KB_ROLE !== 'worker') {
     for (const origin of env.WEB_ORIGINS!.split(',').map((s) => s.trim())) {
       if (!origin.startsWith('https://') || new URL(origin).origin !== origin)
@@ -29,9 +26,8 @@ export function checkConfig(env: NodeJS.ProcessEnv) {
     if (!demo && !env.ADMIN_USER_IDS?.trim() && !env.ADMIN_EMAILS?.trim())
       throw Error('Missing admin allowlist');
     if (
-      !demo &&
-      (!env.SUPABASE_URL!.startsWith('https://') ||
-        env.SUPABASE_PUBLISHABLE_KEY!.startsWith('sb_secret_'))
+      !demo && (!env.SUPABASE_URL!.startsWith('https://') ||
+      env.SUPABASE_PUBLISHABLE_KEY!.startsWith('sb_secret_'))
     )
       throw Error('Invalid public Supabase configuration');
   }

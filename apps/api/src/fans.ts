@@ -1,11 +1,3 @@
-import { choicesSchema, rosterSchema, lockQuiz, removeItem } from './community-games';
-import { checkBasicContent } from './community-moderation';
-import {
-  checkoutSchema,
-  estimatedDeliveryDate,
-  shipmentSchema,
-  shipmentUpdate,
-} from './delivery';
 import { practiceActive, type ObservedDelivery } from './practice-rules';
 import { readPracticeWallet, decoratePractice } from './practice-wallet';
 import { clampedDelta } from './points';
@@ -49,14 +41,72 @@ export class PredictionController {
       take: 100,
     });
   }
-  @Get('wallet')
-  @Header('Cache-Control', 'private, no-store')
-  async wallet(@Req() req: AuthRequest) {
-    return this.db.$transaction(
-      async (tx) => (await readPracticeWallet(tx, req.user.id)).wallet,
-      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-    );
+  @Get('wallet') async wallet(@Req() req: AuthRequest) {
+    const userId = req.user.id;
+    const now = new Date(),
+      today = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+      ),
+      week = new Date(today.getTime() - ((today.getUTCDay() + 6) % 7) * 86400000);
+    const [
+      user,
+      earned,
+      daily,
+      weekly,
+      redeemed,
+      prediction,
+      bonus,
+      history,
+      correct,
+      incorrect,
+    ] = await this.db.$transaction([
+      this.db.user.findUniqueOrThrow({ where: { id: userId }, select: { points: true } }),
+      this.db.ledger.aggregate({
+        where: { userId, delta: { gt: 0 } },
+        _sum: { delta: true },
+      }),
+      this.db.ledger.aggregate({
+        where: { userId, delta: { gt: 0 }, createdAt: { gte: today } },
+        _sum: { delta: true },
+      }),
+      this.db.ledger.aggregate({
+        where: { userId, delta: { gt: 0 }, createdAt: { gte: week } },
+        _sum: { delta: true },
+      }),
+      this.db.redemption.aggregate({ where: { userId }, _sum: { cost: true } }),
+      this.db.ledger.aggregate({
+        where: { userId, kind: 'PREDICTION', delta: { gt: 0 } },
+        _sum: { delta: true },
+      }),
+      this.db.ledger.aggregate({
+        where: { userId, kind: 'BONUS', delta: { gt: 0 } },
+        _sum: { delta: true },
+      }),
+      this.db.ledger.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      }),
+      this.db.prediction.count({
+        where: { userId, points: { gt: 0 }, actual: { not: 'VOID' } },
+      }),
+      this.db.prediction.count({
+        where: { userId, points: { lte: 0 }, actual: { not: 'VOID' } },
+      }),
+    ]);
+    return {
+      available: user.points,
+      lifetime: earned._sum.delta ?? 0,
+      today: daily._sum.delta ?? 0,
+      weekly: weekly._sum.delta ?? 0,
+      redeemed: redeemed._sum.cost ?? 0,
+      prediction: prediction._sum.delta ?? 0,
+      bonus: bonus._sum.delta ?? 0,
+      accuracy: correct + incorrect ? (100 * correct) / (correct + incorrect) : null,
+      history,
+    };
   }
+  // Practice results are never applied to the redeemable wallet.
   private practiceWindow(
     m: {
       source: string;
@@ -349,11 +399,11 @@ export class LeaderboardController {
         return u ? [{ ...u, points: a._count._all }] : [];
       });
     }
-    const rows = await this.db.practicePrediction.groupBy({
+    const rows = await this.db.ledger.groupBy({
       by: ['userId'],
-      where: { status: 'CORRECT' },
-      _sum: { points: true },
-      orderBy: { _sum: { points: 'desc' } },
+      where: { kind: 'PREDICTION' },
+      _sum: { delta: true },
+      orderBy: { _sum: { delta: 'desc' } },
       take: 100,
     });
     const users = await this.db.user.findMany({
@@ -362,7 +412,7 @@ export class LeaderboardController {
     });
     return rows.flatMap((a) => {
       const u = users.find((u) => u.id === a.userId);
-      return u ? [{ ...u, points: a._sum.points || 0 }] : [];
+      return u ? [{ ...u, points: a._sum.delta || 0 }] : [];
     });
   }
 }
@@ -373,15 +423,12 @@ export class RewardsController {
     return this.db.reward.findMany({
       where: {
         active: true,
-        id: { not: { startsWith: 'demo-' } },
+        ...(cricketMode() === 'real' ? { id: { not: { startsWith: 'demo-' } } } : {}),
       },
       orderBy: { cost: 'asc' },
     });
   }
-  @Get('orders')
-  @Header('Cache-Control', 'private, no-store')
-  @UseGuards(AuthGuard)
-  orders(@Req() req: AuthRequest) {
+  @Get('orders') @UseGuards(AuthGuard) orders(@Req() req: AuthRequest) {
     return this.db.redemption.findMany({
       where: { userId: req.user.id },
       include: { reward: true },
@@ -391,54 +438,51 @@ export class RewardsController {
   }
   @Get('ledger') @UseGuards(AuthGuard) ledger(@Req() req: AuthRequest) {
     return this.db.ledger.findMany({
-      where: { userId: req.user.id, kind: 'PRACTICE_REDEMPTION' },
+      where: { userId: req.user.id },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
   }
-  @Post('redeem')
-  @Header('Cache-Control', 'private, no-store')
-  @UseGuards(AuthGuard)
-  async redeem(@Req() req: AuthRequest, @Body() body: unknown) {
-    const p = parse(checkoutSchema, body);
+  @Post('redeem') @UseGuards(AuthGuard) async redeem(
+    @Req() req: AuthRequest,
+    @Body() body: unknown,
+  ) {
+    const p = parse(
+      z.object({ rewardId: z.string().min(1).max(100), requestId: z.string().uuid() }),
+      body,
+    );
     return this.db.$transaction(async (tx) => {
       await lockUser(tx, req.user.id);
       const prior = await tx.redemption.findUnique({
         where: { userId_requestId: { userId: req.user.id, requestId: p.requestId } },
-        include: { reward: true },
       });
       if (prior) {
         if (prior.rewardId !== p.rewardId)
           throw new ConflictException('Request ID already used');
-        return { ...prior, wallet: (await readPracticeWallet(tx, req.user.id)).wallet };
+        return prior;
       }
       await tx.$queryRaw`SELECT id FROM "Reward" WHERE id=${p.rewardId} FOR UPDATE`;
       const reward = await tx.reward.findUnique({ where: { id: p.rewardId } });
-      if (!reward || !reward.active || reward.id.startsWith('demo-'))
+      if (
+        !reward ||
+        !reward.active ||
+        (cricketMode() === 'real' && reward.id.startsWith('demo-'))
+      )
         throw new NotFoundException('Reward unavailable');
       if (reward.stock < 1) throw new ConflictException('Out of stock');
-      if (reward.cost !== p.expectedCost)
-        throw new ConflictException(
-          'Product price changed. Close checkout, refresh the products and confirm again.',
-        );
-      const userId = req.user.id;
-      const { wallet } = await readPracticeWallet(tx, userId);
-      if (wallet.available < reward.cost)
-        throw new BadRequestException('Insufficient practice points');
-      const orderedAt = new Date();
+      const u = await tx.user.findUniqueOrThrow({ where: { id: req.user.id } });
+      if (u.points < reward.cost) throw new BadRequestException('Insufficient points');
       const order = await tx.redemption.create({
         data: {
-          userId,
+          userId: u.id,
           rewardId: reward.id,
           cost: reward.cost,
           requestId: p.requestId,
-          status: 'ORDER_PLACED',
-          delivery: p.delivery,
-          createdAt: orderedAt,
-          updatedAt: orderedAt,
-          estimatedDeliveryDate: estimatedDeliveryDate(orderedAt),
         },
-        include: { reward: true },
+      });
+      await tx.user.update({
+        where: { id: u.id },
+        data: { points: { decrement: reward.cost } },
       });
       await tx.reward.update({
         where: { id: reward.id },
@@ -446,14 +490,13 @@ export class RewardsController {
       });
       await tx.ledger.create({
         data: {
-          userId,
+          userId: u.id,
           delta: -reward.cost,
-          kind: 'PRACTICE_REDEMPTION',
-          createdAt: orderedAt,
+          kind: 'REDEMPTION',
           reference: 'redemption:' + order.id,
         },
       });
-      return { ...order, wallet: (await readPracticeWallet(tx, userId)).wallet };
+      return order;
     });
   }
 }
@@ -496,9 +539,7 @@ export class PlatformController {
 @Roles('ADMIN')
 export class AdminController {
   constructor(private db: Db) {}
-  @Get('overview')
-  @Header('Cache-Control', 'private, no-store')
-  async overview(@Req() req: AuthRequest) {
+  @Get('overview') async overview(@Req() req: AuthRequest) {
     const [users, matches, predictions, rewards, orders] = await Promise.all([
       this.db.user.findMany({
         select: { ...userSelect, suspended: true },
@@ -611,123 +652,15 @@ export class AdminController {
     });
   }
 
-  @Get('quiz') quizzes() {
-    return this.db.quizQuestion.findMany({
-      where: { deletedAt: null },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
-  }
-  @Post('quiz') async publishQuiz(@Body() body: unknown) {
-    const data = parse(
-      z.object({
-        q: z.string().trim().min(1).max(500),
-        options: choicesSchema,
-        correctOption: z.string().trim().max(128),
-      }),
-      body,
-    );
-    if (!data.options.includes(data.correctOption))
-      throw new BadRequestException('Select a correct answer from the options');
-    checkBasicContent(data.q + ' ' + data.options.join(' '));
-    return this.db.$transaction(async (tx) => {
-      await lockQuiz(tx);
-      await tx.quizQuestion.updateMany({
-        where: { active: true },
-        data: { active: false },
-      });
-      return tx.quizQuestion.create({ data: { ...data, active: true } });
-    });
-  }
-  @Put('quiz/:id/publish') async republishQuiz(@Param('id') id: string) {
-    return this.db.$transaction(async (tx) => {
-      await lockQuiz(tx);
-      const q = await tx.quizQuestion.findUnique({ where: { id } });
-      if (!q || q.deletedAt) throw new NotFoundException();
-      await tx.quizQuestion.updateMany({
-        where: { active: true },
-        data: { active: false },
-      });
-      return tx.quizQuestion.update({ where: { id }, data: { active: true } });
-    });
-  }
-  @Delete('quiz/:id') async deleteQuiz(@Param('id') id: string) {
-    return this.db.$transaction(async (tx) => {
-      await lockQuiz(tx);
-      await tx.quizQuestion.update({
-        where: { id },
-        data: { active: false, deletedAt: new Date() },
-      });
-      return { ok: true };
-    });
-  }
-  @Get('rosters') rosters() {
-    return this.db.dreamRoster.findMany({ orderBy: { teamName: 'asc' } });
-  }
-  @Post('rosters') saveRoster(@Body() body: unknown) {
-    const p = parse(rosterSchema, body);
-    const competition =
-      p.category === 'NATIONAL'
-        ? 'International'
-        : p.category === 'IPL'
-          ? 'IPL'
-          : p.competition;
-    return this.db.dreamRoster.upsert({
+  @Get('community') community() {
+    return this.db.communityItem.findMany({
       where: {
-        category_competition_teamName: {
-          category: p.category,
-          competition,
-          teamName: p.teamName,
+        kind: {
+          in: ['post', 'short', 'debate', 'comment', 'chat', 'local', 'club', 'poll'],
         },
       },
-      create: { ...p, competition },
-      update: { players: p.players },
-    });
-  }
-  @Delete('rosters/:id') async deleteRoster(@Param('id') id: string) {
-    await this.db.dreamRoster.delete({ where: { id } });
-    return { ok: true };
-  }
-
-  @Get('community') async community() {
-    const kinds = ['post', 'short', 'debate', 'comment', 'chat', 'local', 'club', 'poll'];
-    const [pending, recent] = await Promise.all([
-      this.db.communityItem.findMany({
-        where: { kind: { in: kinds }, moderationStatus: 'PENDING' },
-        orderBy: { createdAt: 'asc' },
-        take: 100,
-      }),
-      this.db.communityItem.findMany({
-        where: { kind: { in: kinds }, moderationStatus: { not: 'PENDING' } },
-        orderBy: { createdAt: 'desc' },
-        take: 100,
-      }),
-    ]);
-    return [...pending, ...recent];
-  }
-  @Put('community/:id/moderation') async reviewCommunity(
-    @Param('id') id: string,
-    @Req() req: AuthRequest,
-    @Body() body: unknown,
-  ) {
-    const { status } = parse(
-      z.object({ status: z.enum(['APPROVED', 'REJECTED']) }),
-      body,
-    );
-    return this.db.$transaction(async (tx) => {
-      const result = await tx.communityItem.updateMany({
-        where: {
-          id,
-          moderationStatus: 'PENDING',
-          ...(status === 'APPROVED' ? { kind: { not: 'club' } } : {}),
-        },
-        data: { moderationStatus: status },
-      });
-      if (!result.count) throw new ConflictException('Post is no longer awaiting review');
-      await tx.audit.create({
-        data: { actorId: req.user.id, action: 'COMMUNITY_' + status, target: id },
-      });
-      return { ok: true };
+      orderBy: { createdAt: 'desc' },
+      take: 100,
     });
   }
   @Delete('community/:id') async remove(
@@ -735,7 +668,7 @@ export class AdminController {
     @Req() req: AuthRequest,
   ) {
     return this.db.$transaction(async (tx) => {
-      await removeItem(tx, id);
+      await tx.communityItem.delete({ where: { id } });
       await tx.audit.create({
         data: { actorId: req.user.id, action: 'REMOVE_CONTENT', target: id },
       });
@@ -906,28 +839,23 @@ export class AdminController {
       return r;
     });
   }
-  @Put('orders/:id')
-  @Header('Cache-Control', 'private, no-store')
-  async order(@Param('id') id: string, @Req() req: AuthRequest, @Body() body: unknown) {
-    const input = parse(shipmentSchema, body);
+  @Put('orders/:id') async order(
+    @Param('id') id: string,
+    @Req() req: AuthRequest,
+    @Body() body: unknown,
+  ) {
+    parse(z.object({ status: z.literal('FULFILLED') }), body);
     return this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Redemption" WHERE id=${id} FOR UPDATE`;
-      const current = await tx.redemption.findUnique({ where: { id } });
-      if (!current) throw new NotFoundException('Order not found');
-      const data = shipmentUpdate(current, input, new Date());
-      const order = await tx.redemption.update({
+      if (!(await tx.redemption.findUnique({ where: { id } })))
+        throw new NotFoundException();
+      const o = await tx.redemption.update({
         where: { id },
-        data,
-        include: { reward: true, user: { select: { name: true, email: true } } },
+        data: { status: 'FULFILLED' },
       });
       await tx.audit.create({
-        data: {
-          actorId: req.user.id,
-          action: 'ORDER_' + input.status,
-          target: id,
-        },
+        data: { actorId: req.user.id, action: 'FULFILL_ORDER', target: id },
       });
-      return order;
+      return o;
     });
   }
 }

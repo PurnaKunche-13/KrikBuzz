@@ -88,22 +88,9 @@ model Redemption {
   reward Reward @relation(fields:[rewardId], references:[id])
   requestId String
   cost Int
-  status String @default("ORDER_PLACED")
-  delivery Json?
-  estimatedDeliveryDate DateTime? @db.Date
-  courier String?
-  trackingNumber String?
-  shipmentNote String?
-  deliveryInitiatedAt DateTime?
-  shippedAt DateTime?
-  outForDeliveryAt DateTime?
-  deliveredAt DateTime?
-  updatedAt DateTime?
-  version Int @default(0)
+  status String @default("PENDING")
   createdAt DateTime @default(now())
   @@unique([userId,requestId])
-  @@index([userId, createdAt])
-  @@index([status, createdAt])
 }
 model Ledger {
   id String @id @default(cuid())
@@ -113,7 +100,6 @@ model Ledger {
   delta Int
   kind String
   createdAt DateTime @default(now())
-  @@index([userId, kind, createdAt])
 }
 model Audit {
   id String @id @default(cuid())
@@ -130,9 +116,7 @@ model CommunityItem {
   ownerName String
   parentId String?
   body Json
-  moderationStatus String @default("APPROVED")
   createdAt DateTime @default(now())
-  @@index([moderationStatus, createdAt])
   @@index([kind, createdAt])
   @@index([parentId])
 }
@@ -299,24 +283,4 @@ model MatchChat {
   createdAt DateTime @default(now())
   @@index([matchId, createdAt])
   @@index([userId, createdAt])
-}
-
-model QuizQuestion {
-  id String @id @default(cuid())
-  q String
-  options Json
-  correctOption String
-  active Boolean @default(false)
-  createdAt DateTime @default(now())
-  deletedAt DateTime?
-}
-
-model DreamRoster {
-  id String @id @default(cuid())
-  category String
-  competition String
-  teamName String
-  players Json
-  updatedAt DateTime @updatedAt
-  @@unique([category, competition, teamName])
 }
