@@ -329,6 +329,11 @@ export function Logo({
           referrerPolicy="no-referrer"
           onError={() => fail(true)}
         />
+      ) : photo ? (
+        <svg viewBox="0 0 24 24" width="25" height="25" fill="currentColor" role="img" aria-label="Player photograph unavailable">
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 22v-3a8 8 0 0 1 16 0v3z" />
+        </svg>
       ) : (
         <span aria-hidden="true">
           {label
@@ -708,6 +713,30 @@ export function EntryPlayers({ entry }: { entry: DreamEntry }) {
           </span>
         </div>
       ))}
+    </div>
+  );
+}
+
+export function usePlayerFilters() {
+  const [nationality, setNationality] = useState('');
+  const [role, setRole] = useState('');
+  return { nationality, role, setNationality, setRole };
+}
+
+export function PlayerFilters({ filters }: { filters: ReturnType<typeof usePlayerFilters> }) {
+  return (
+    <div className="cricket-filter-grid">
+      <label>
+        Nationality
+        <input type="search" placeholder="All nationalities (e.g. India)" maxLength={150}
+          value={filters.nationality} onChange={(e) => filters.setNationality(e.target.value)} />
+      </label>
+      <SelectOptions label="Role" values={roleLabels} value={filters.role}
+        onChange={filters.setRole} empty />
+      <button type="button" className="secondary" onClick={() => {
+        filters.setNationality('');
+        filters.setRole('');
+      }}>Reset player filters</button>
     </div>
   );
 }

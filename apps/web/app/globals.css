@@ -4193,3 +4193,7 @@ main > .panel + .column {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.cricket-photo img {
+  object-fit: cover;
+}

@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import { request } from './http';
 import {
   CricketTheme,
+  PlayerFilters,
+  usePlayerFilters,
   TournamentPicker,
   SeasonPicker,
   RemotePicker,
@@ -62,6 +64,10 @@ function DreamXIContent({ token }: { token: string }) {
   const [revision, setRevision] = useState(0);
   const historySearch = useSearch();
   const squadSearch = useSearch();
+  const filters = usePlayerFilters();
+  useEffect(() => {
+    squadSearch.setPage(1);
+  }, [filters.nationality, filters.role]);
   const activeEvents = useRemote<Page<DreamEvent>>(
     season ? query('/cricket/events', { seasonId: season.id, size: 100 }) : '',
     '',
@@ -74,6 +80,8 @@ function DreamXIContent({ token }: { token: string }) {
       ? query('/cricket/squads', {
           participationId,
           q: squadSearch.q,
+          nationality: filters.nationality.trim(),
+          role: filters.role,
           page: squadSearch.page,
           size: 30,
         })
@@ -391,6 +399,7 @@ function DreamXIContent({ token }: { token: string }) {
               value={squadSearch.search}
               onChange={(e) => squadSearch.setSearch(e.target.value)}
             />
+            <PlayerFilters filters={filters} />
             <RemoteState state={squad} empty={!squad.data?.items.length}>
               <div className="cricket-player-grid">
                 {squad.data?.items.map((row) => {

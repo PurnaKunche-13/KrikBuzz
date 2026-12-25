@@ -289,9 +289,12 @@ async function squads(db: Db, v: ListInput, publicOnly: boolean) {
       : v.history === 'true'
         ? {}
         : { removedAt: null }),
-    ...(v.q
-      ? { player: { ...(publicOnly ? { archivedAt: null } : {}), name: term(v.q) } }
-      : {}),
+    player: {
+      ...(publicOnly ? { archivedAt: null } : {}),
+      ...(v.q ? { name: term(v.q) } : {}),
+      ...(v.nationality ? { nationality: { equals: v.nationality, mode: 'insensitive' } } : {}),
+      ...(v.role ? { role: v.role } : {}),
+    },
   };
   return page(
     v,
@@ -637,6 +640,8 @@ export class CricketAdminController {
                 : {}),
             }),
       ...(v.q ? { OR: [{ name: term(v.q) }, { nationality: term(v.q) }] } : {}),
+      ...(v.nationality ? { nationality: { equals: v.nationality, mode: 'insensitive' } } : {}),
+      ...(v.role ? { role: v.role } : {}),
     };
     return page(
       v,

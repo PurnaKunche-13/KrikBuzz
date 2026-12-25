@@ -129,6 +129,8 @@ export const listInput = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
   size: z.coerce.number().int().min(1).max(100).default(25),
   category: z.enum(categories).optional(),
+  nationality: z.string().trim().max(150).optional(),
+  role: z.enum(roles).optional(),
   tournamentId: identifier.optional(),
   seasonId: identifier.optional(),
   teamId: identifier.optional(),

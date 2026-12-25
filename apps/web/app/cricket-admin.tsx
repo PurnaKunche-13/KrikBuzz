@@ -4,6 +4,8 @@ import { request } from './http';
 import { parsePlayerCsv } from './cricket-csv';
 import {
   CricketTheme,
+  PlayerFilters,
+  usePlayerFilters,
   TournamentPicker,
   SeasonPicker,
   RemotePicker,
@@ -1287,7 +1289,10 @@ function PlayerManagement({ token }: { token: string }) {
   const [status, setStatus] = useState('');
   const [csv, setCsv] = useState<ReturnType<typeof parsePlayerCsv>>([]);
   const [csvError, setCsvError] = useState('');
-  const list = useAdminList<Player>('players', token, mutation.revision, { status });
+  const filters = usePlayerFilters();
+  const list = useAdminList<Player>('players', token, mutation.revision, {
+    status, nationality: filters.nationality.trim(), role: filters.role,
+  });
   return (
     <div className="column cricket-content">
       <Feedback mutation={mutation} />
@@ -1401,6 +1406,7 @@ function PlayerManagement({ token }: { token: string }) {
             onChange={setStatus}
           />
         </div>
+        <PlayerFilters filters={filters} />
         <Table headers={['Player', 'Role / nationality', 'Status', 'Actions']}>
           {list.rows.map((row) => (
             <tr key={row.id}>
@@ -1548,18 +1554,20 @@ function SquadManagement({ token, initial }: { token: string; initial: Scope }) 
   const [selectedPlayers, setSelectedPlayers] = useState<Player[]>([]);
   const [transfer, setTransfer] = useState(false);
   const [showNew, setShowNew] = useState(false);
+  const squadFilters = usePlayerFilters();
+  const playerFilters = usePlayerFilters();
   const list = useAdminList<SquadMember>(
     'squads',
     token,
     mutation.revision,
-    { participationId: scope.participationId, history: history ? 'true' : 'false' },
+    { participationId: scope.participationId, history: history ? 'true' : 'false', nationality: squadFilters.nationality.trim(), role: squadFilters.role },
     !!scope.participationId,
   );
   const players = useAdminList<Player>(
     'players',
     token,
     mutation.revision,
-    {},
+    { nationality: playerFilters.nationality.trim(), role: playerFilters.role },
     !!scope.participationId,
   );
   const currentIds = new Set(
@@ -1607,6 +1615,7 @@ function SquadManagement({ token, initial }: { token: string; initial: Scope }) 
                 Show historical memberships
               </label>
             </div>
+            <PlayerFilters filters={squadFilters} />
             <Table
               headers={[
                 'Player',
@@ -1683,6 +1692,7 @@ function SquadManagement({ token, initial }: { token: string; initial: Scope }) 
               value={players.search}
               onChange={players.setSearch}
             />
+            <PlayerFilters filters={playerFilters} />
             <RemoteState state={players} empty={!players.rows.length}>
               <div className="cricket-player-grid">
                 {players.rows.map((row) => {
