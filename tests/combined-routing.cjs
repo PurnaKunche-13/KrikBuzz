@@ -52,7 +52,7 @@ Module({ controllers: [TestHealth] })(TestModule);
       assert.equal(r.status, 200, path);
       const html = await r.text();
       assert.ok(html.includes('data-api="/api"'), path);
-      assert.ok(html.includes('data-release="0.18.0"'), path);
+      assert.ok(html.includes('data-release="0.18.1"'), path);
     }
     for (const path of ['/api/health', '/health']) {
       const r = await fetch(origin + path);

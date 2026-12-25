@@ -790,7 +790,7 @@ export default function Home() {
           <span>
             Development release
             <br />
-            <small>v0.18.0 · Real cricket</small>
+            <small>v0.18.1 · Real cricket</small>
           </span>
         </div>
       </aside>

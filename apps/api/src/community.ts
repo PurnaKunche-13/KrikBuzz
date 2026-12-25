@@ -2,6 +2,7 @@ import { checkBasicContent } from './community-moderation';
 import { answerMatch, fixtureAnswer } from './analyst';
 import {
   Controller,
+  Header,
   Get,
   Post,
   Body,
@@ -82,7 +83,7 @@ export class CommunityController {
       throw new ForbiddenException('Join the room or club first');
     return room;
   }
-  @Get('quiz') async quiz() {
+  @Get('quiz') @Header('Cache-Control', 'no-store') async quiz() {
     const q = await this.db.quizQuestion.findFirst({
       where: { active: true, deletedAt: null },
       select: { id: true, q: true, options: true },
@@ -278,6 +279,94 @@ export class CommunityController {
     }
     throw new BadRequestException('Unknown private section');
   }
+  // Dedicated conversation endpoint. Membership is checked on every page, not
+  // merely when the socket connects or the user opens the chat screen.
+  @Get('chat/:roomId')
+  @Header('Cache-Control', 'private, no-store')
+  @UseGuards(AuthGuard)
+  async chatPage(
+    @Req() req: AuthRequest,
+    @Param('roomId') roomId: string,
+    @Query('before') before?: string,
+  ) {
+    const id = parse(z.string().min(1).max(100), roomId);
+    const userId = req.user.id;
+    const room = id === 'global' ? null : await this.canEnter(userId, id);
+    const metadata = room
+      ? {
+          id: room.id,
+          title: (room.body as { title: string }).title,
+          kind: room.kind,
+          memberCount: await this.clubCount(this.db, room),
+          capacity: room.kind === 'club' ? CLUB_CAPACITY : null,
+        }
+      : {
+          id: 'global',
+          title: 'Global fan chat',
+          kind: 'global',
+          memberCount: null,
+          capacity: null,
+        };
+    const base = { kind: 'chat', parentId: id, moderationStatus: 'APPROVED' };
+    let boundary: Prisma.CommunityItemWhereInput = {};
+    if (before) {
+      const parts = before.split('|');
+      const [time, messageId] = parse(
+        z.tuple([z.string().datetime(), z.string().min(1).max(100)]),
+        parts,
+      );
+      const createdAt = new Date(time);
+      boundary = {
+        OR: [{ createdAt: { lt: createdAt } }, { createdAt, id: { lt: messageId } }],
+      };
+    }
+    const [rows, pending] = await Promise.all([
+      this.db.communityItem.findMany({
+        where: { ...base, ...boundary },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 51,
+        select: {
+          id: true,
+          ownerId: true,
+          ownerName: true,
+          body: true,
+          createdAt: true,
+          moderationStatus: true,
+        },
+      }),
+      before
+        ? Promise.resolve([])
+        : this.db.communityItem.findMany({
+            where: {
+              kind: 'chat',
+              parentId: id,
+              ownerId: userId,
+              moderationStatus: { in: ['PENDING', 'REJECTED'] },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 100,
+            select: {
+              id: true,
+              ownerId: true,
+              ownerName: true,
+              body: true,
+              createdAt: true,
+              moderationStatus: true,
+            },
+          }),
+    ]);
+    const page = rows.slice(0, 50);
+    const oldest = page[page.length - 1];
+    return {
+      room: metadata,
+      rows: page.reverse(),
+      pending,
+      nextCursor:
+        rows.length > 50 && oldest
+          ? oldest.createdAt.toISOString() + '|' + oldest.id
+          : null,
+    };
+  }
   @Get('pending')
   @UseGuards(AuthGuard)
   async pending(
@@ -291,6 +380,8 @@ export class CommunityController {
       )
     )
       return [];
+    if (kind === 'chat' && parent && parent !== 'global')
+      await this.canEnter(req.user.id, parent);
     return this.db.communityItem.findMany({
       where: {
         ownerId: req.user.id,
@@ -411,14 +502,30 @@ export class CommunityController {
         return { ...item, wallet: (await readPracticeWallet(tx, req.user.id)).wallet };
       });
     }
+    const messageId =
+      p.kind === 'chat' && p.requestId
+        ? 'msg-' +
+          createHash('sha256')
+            .update(req.user.id + ':' + (p.parentId || 'global') + ':' + p.requestId)
+            .digest('hex')
+            .slice(0, 40)
+        : null;
+    const insert = (tx: Pick<Prisma.TransactionClient, 'communityItem'>) =>
+      messageId
+        ? tx.communityItem.upsert({
+            where: { id: messageId },
+            create: { ...createData, id: messageId },
+            update: {},
+          })
+        : tx.communityItem.create({ data: createData });
     const item =
       p.kind === 'chat' && p.parentId && p.parentId !== 'global'
         ? await this.db.$transaction(async (tx) => {
             await lockItem(tx, p.parentId!);
             await this.canEnter(req.user.id, p.parentId!, tx);
-            return tx.communityItem.create({ data: createData });
+            return insert(tx);
           })
-        : await this.db.communityItem.create({ data: createData });
+        : await insert(this.db);
     if (p.kind === 'chat')
       await this.live.publishChat(p.parentId || 'global').catch(() => {});
     return publicItem(item);
@@ -427,7 +534,7 @@ export class CommunityController {
     @Req() req: AuthRequest,
     @Param('id') id: string,
   ) {
-    return this.db.$transaction(async (tx) => {
+    const publishedItem = await this.db.$transaction(async (tx) => {
       await lockUser(tx, req.user.id);
       const initial = await tx.communityItem.findUnique({ where: { id } });
       if (!initial || initial.ownerId !== req.user.id) throw new NotFoundException();
@@ -462,24 +569,32 @@ export class CommunityController {
         ? { ...published, wallet: (await readPracticeWallet(tx, req.user.id)).wallet }
         : published;
     });
+    if (publishedItem.kind === 'chat')
+      await this.live.publishChat(publishedItem.parentId || 'global').catch(() => {});
+    return publishedItem;
   }
   @Delete('items/:id') @UseGuards(AuthGuard) async delete(
     @Req() req: AuthRequest,
     @Param('id') id: string,
   ) {
-    return this.db.$transaction(async (tx) => {
+    const removed = await this.db.$transaction(async (tx) => {
       await lockItem(tx, id);
       const item = await tx.communityItem.findUnique({ where: { id } });
       if (!item || item.ownerId !== req.user.id) throw new NotFoundException();
       await removeItem(tx, id);
-      return { ok: true };
+      return item;
     });
+    if (removed.kind === 'chat')
+      await this.live.publishChat(removed.parentId || 'global').catch(() => {});
+    else if (['club', 'room'].includes(removed.kind))
+      await this.live.publishChat(removed.id).catch(() => {});
+    return { ok: true };
   }
   @Delete('clubs/:id/membership') @UseGuards(AuthGuard) async leave(
     @Req() req: AuthRequest,
     @Param('id') id: string,
   ) {
-    return this.db.$transaction(async (tx) => {
+    const result = await this.db.$transaction(async (tx) => {
       await lockItem(tx, id);
       const club = await tx.communityItem.findUnique({ where: { id } });
       if (!club || club.kind !== 'club') throw new NotFoundException();
@@ -490,6 +605,8 @@ export class CommunityController {
       });
       return { ok: true };
     });
+    await this.live.publishChat(id).catch(() => {});
+    return result;
   }
   private async poll(tx: Pick<Prisma.TransactionClient, 'communityItem'>, id: string) {
     const item = await tx.communityItem.findUnique({ where: { id } });
@@ -614,7 +731,7 @@ export class CommunityController {
     }
     if (p.kind === 'vote') return this.vote(req, p.target, { choices: [p.value] });
     if (p.kind === 'join') {
-      return this.db.$transaction(async (tx) => {
+      const result = await this.db.$transaction(async (tx) => {
         await lockItem(tx, p.target);
         const item = await tx.communityItem.findUnique({ where: { id: p.target } });
         if (
@@ -635,6 +752,8 @@ export class CommunityController {
           throw new ConflictException('This club is full (20 members)');
         return tx.fanAction.create({ data: { ...key, value: 'joined' } });
       });
+      await this.live.publishChat(p.target).catch(() => {});
+      return result;
     }
     if (p.kind === 'like') {
       const item = await this.db.communityItem.findUnique({ where: { id: p.target } });

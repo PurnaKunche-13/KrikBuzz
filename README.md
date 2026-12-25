@@ -1,8 +1,10 @@
-# Krikbuzz Live — v0.18.0
+# Krikbuzz Live — v0.18.1
 
 **Existing Render website** — Follow [START-HERE.md](START-HERE.md) for one Docker service. The split-service options below are alternatives.
 
 Original cricket social networking platform based on the 42-feature master brief. This is a development source release.
+
+**v0.18.1:** Dedicated club, friend-room and global chat screens with real-time conversation updates, older message history and single-message composer. Separate Quiz questions and Dream XI squads admin sections, including the currently published question. See [chat and quiz update](docs/CHAT-QUIZ.md).
 
 **v0.18.0:** Interactive polls, verified team-specific Dream XI squads, administrator-managed quizzes, paid 20-member fan clubs and immediate community publishing. See [community changes](docs/COMMUNITY-GAMES.md).
 

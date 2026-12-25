@@ -2,9 +2,10 @@
 import { useEffect, useState, useCallback, useRef, FormEvent } from 'react';
 import { InningsExtras } from './match-centre';
 import { MatchSummary } from './match-summary';
-import { io } from 'socket.io-client';
 import type { Score, MatchView, User, BallEvent } from '@krikbuzz/contracts';
-import { API, request as api } from './http';
+import { request as api } from './http';
+import { ChatConversation } from './community-chat';
+import type { ChatRoom } from './chat-model';
 import {
   PollComposer,
   PollCard,
@@ -104,8 +105,7 @@ export function Community({
     [title, setTitle] = useState(''),
     [detail, setDetail] = useState(''),
     [search, setSearch] = useState(''),
-    [parent, setParent] = useState('global'),
-    [roomName, setRoomName] = useState('Global fan chat'),
+    [chat, setChat] = useState<ChatRoom | null>(null),
     [inviteId, setInviteId] = useState(''),
     [code, setCode] = useState(''),
     [comments, setComments] = useState<{ item: Item; rows: Item[] } | null>(null),
@@ -115,16 +115,17 @@ export function Community({
     [pollSelections, setPollSelections] = useState<Record<string, string[]>>({});
   const clubRequest = useRef('');
   const { message, setMessage, loading, run, failed } = useAction();
-  const scope = [kind, token, parent, search].join('|');
+  const scope = [kind, token, chat?.id || '', search].join('|');
   const currentScope = useRef(scope);
   currentScope.current = scope;
   const requestNumber = useRef(0);
   const refresh = useCallback(async () => {
+    if (chat) return;
     const number = ++requestNumber.current;
     const current = () =>
       currentScope.current === scope && requestNumber.current === number;
     try {
-      const privateKind = ['following', 'room', 'chat', 'dream'].includes(kind);
+      const privateKind = ['following', 'room', 'dream'].includes(kind);
       if (privateKind && !token) {
         if (current()) {
           setItems([]);
@@ -133,10 +134,7 @@ export function Community({
         }
         return;
       }
-      const suffix =
-        '?kind=' +
-        kind +
-        (kind === 'chat' ? '&parent=' + encodeURIComponent(parent) : '');
+      const suffix = '?kind=' + kind;
       const [data, review, joined] = await Promise.all([
         api<Item[]>(
           '/community/' +
@@ -187,8 +185,9 @@ export function Community({
     } finally {
       if (current()) setInitialLoading(false);
     }
-  }, [kind, parent, search, token, scope]);
+  }, [kind, chat, search, token, scope]);
   useEffect(() => {
+    if (chat) return;
     setItems([]);
     setPending([]);
     setCounts({});
@@ -199,29 +198,13 @@ export function Community({
     void refresh();
     const t = setInterval(
       refresh,
-      kind === 'chat' ? 3000 : ['club', 'local', 'poll'].includes(kind) ? 4000 : 12000,
+      ['club', 'local', 'poll'].includes(kind) ? 4000 : 12000,
     );
     return () => {
       clearInterval(t);
       requestNumber.current++;
     };
-  }, [refresh, kind]);
-  useEffect(() => {
-    if (kind !== 'chat' || !token || !API) return;
-    const socket = io(API === '/api' ? window.location.origin : API, {
-      transports: ['websocket', 'polling'],
-      tryAllTransports: true,
-    });
-    socket.on('connect', () =>
-      socket.emit('watch-chat', { room: parent, token }, (r: any) => {
-        if (r?.error) setLoadError(r.error);
-      }),
-    );
-    socket.on('chat-changed', refresh);
-    return () => {
-      socket.disconnect();
-    };
-  }, [kind, parent, token, refresh, setMessage]);
+  }, [refresh, kind, chat]);
   function change(k: string) {
     setKind(k);
     setTitle('');
@@ -237,7 +220,6 @@ export function Community({
         kind,
         ...data,
         ...(kind === 'club' ? { requestId: clubRequest.current } : {}),
-        ...(kind === 'chat' ? { parentId: parent } : {}),
       });
       if (item.wallet) {
         onWallet?.(item.wallet);
@@ -349,6 +331,16 @@ export function Community({
       }),
     );
   }
+  if (chat)
+    return (
+      <ChatConversation
+        key={chat.id + ':' + (user?.id || 'guest')}
+        room={chat}
+        token={token}
+        user={user}
+        onBack={() => setChat(null)}
+      />
+    );
   return (
     <div className="column">
       <section className="panel inner">
@@ -360,8 +352,8 @@ export function Community({
                 className={kind === k ? 'primary' : 'secondary'}
                 onClick={() => {
                   if (k === 'chat') {
-                    setParent('global');
-                    setRoomName('Global fan chat');
+                    setChat({ id: 'global', title: 'Global fan chat', kind: 'global' });
+                    return;
                   }
                   change(k);
                 }}
@@ -372,11 +364,9 @@ export function Community({
           </div>
         )}
         <h2>
-          {kind === 'chat'
-            ? roomName
-            : communityTabs.find((t) => t[0] === kind)?.[1] ||
-              (kind === 'dream' && 'Dream XI') ||
-              'Crowd decisions'}
+          {communityTabs.find((t) => t[0] === kind)?.[1] ||
+            (kind === 'dream' && 'Dream XI') ||
+            'Crowd decisions'}
         </h2>
         {kind === 'local' && (
           <label>
@@ -461,11 +451,7 @@ export function Community({
                 loading || (kind === 'club' && !!wallet && wallet.available < 150)
               }
             >
-              {kind === 'chat'
-                ? 'Send message'
-                : kind === 'club'
-                  ? 'Create club · 150 pts'
-                  : 'Create'}
+              {kind === 'club' ? 'Create club · 150 pts' : 'Create'}
             </button>
           </form>
         )}
@@ -595,9 +581,13 @@ export function Community({
                       <button
                         className="primary"
                         onClick={() => {
-                          setParent(item.id);
-                          setRoomName(item.body.title);
-                          change('chat');
+                          setChat({
+                            id: item.id,
+                            title: item.body.title,
+                            kind: 'club',
+                            memberCount: size,
+                            capacity,
+                          });
                         }}
                       >
                         Club chat
@@ -636,9 +626,7 @@ export function Community({
             <button
               className="secondary"
               onClick={() => {
-                setParent(item.id);
-                setRoomName(item.body.title);
-                change('chat');
+                setChat({ id: item.id, title: item.body.title, kind: 'room' });
               }}
             >
               Open private chat
@@ -839,7 +827,7 @@ export function FanZone({
       {tab === 'Dream XI' && (
         <Community key="dream" token={token} user={user} initial="dream" />
       )}
-      {tab === 'Quiz' && <QuizPlayer token={token} />}
+      {tab === 'Quiz' && <QuizPlayer key={user?.id || 'guest'} token={token} />}
       {tab === 'Trophies' && (
         <section className="panel inner">
           <h2>Digital trophy cabinet</h2>

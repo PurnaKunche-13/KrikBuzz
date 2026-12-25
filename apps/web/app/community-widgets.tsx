@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { request as api } from './http';
 
 type Roster = {
@@ -331,7 +331,10 @@ export function QuizPlayer({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let disposed = false;
+    let reading = false;
     const refresh = async () => {
+      if (reading) return;
+      reading = true;
       try {
         const q = await api<Quiz>('/community/quiz');
         const answer =
@@ -344,18 +347,26 @@ export function QuizPlayer({ token }: { token: string }) {
         if (!disposed) {
           setQuiz(q);
           setResult(answer.result);
+          setError('');
         }
       } catch (e) {
         if (!disposed) setError(String(e));
+      } finally {
+        reading = false;
       }
     };
     if (!busy) void refresh();
     const id = setInterval(() => {
       if (!busy) void refresh();
-    }, 5000);
+    }, 3000);
+    const focus = () => {
+      if (!busy) void refresh();
+    };
+    window.addEventListener('focus', focus);
     return () => {
       disposed = true;
       clearInterval(id);
+      window.removeEventListener('focus', focus);
     };
   }, [token, busy]);
   return (
@@ -409,71 +420,190 @@ export function QuizPlayer({ token }: { token: string }) {
     </section>
   );
 }
-export function AdminGames({ token }: { token: string }) {
-  const [questions, setQuestions] = useState<
-    (Quiz & { active: boolean; correctOption: string })[]
-  >([]);
-  const [rosters, setRosters] = useState<Roster[]>([]);
-  const [q, setQ] = useState('');
-  const [options, setOptions] = useState(['', '', '', '']);
-  const [correct, setCorrect] = useState('');
-  const [category, setCategory] = useState('NATIONAL');
-  const [league, setLeague] = useState('');
-  const [team, setTeam] = useState('');
-  const [players, setPlayers] = useState('');
+type AdminQuestion = {
+  id: string;
+  q: string;
+  options: string[];
+  active: boolean;
+  correctOption: string;
+  createdAt?: string;
+};
+function useAdminRecords<T>(path: string, token: string) {
+  const [records, setRecords] = useState<T[]>([]);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
-  async function load() {
-    const [a, b] = await Promise.all([
-      api<typeof questions>('/admin/quiz', token),
-      api<Roster[]>('/admin/rosters', token),
-    ]);
-    setQuestions(a);
-    setRosters(b);
-  }
+  const scope = useRef(token + '|' + path);
+  scope.current = token + '|' + path;
+  const active = useRef(false);
+  const actionLock = useRef(false);
+  const current = token + '|' + path;
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const rows = await api<T[]>(path, token);
+      if (active.current && scope.current === current) setRecords(rows);
+    } finally {
+      if (active.current && scope.current === current) setLoading(false);
+    }
+  }, [path, token, current]);
+  const refresh = useCallback(async () => {
+    setFailed(false);
+    setMessage('');
+    try {
+      await load();
+    } catch (e) {
+      if (active.current && scope.current === current) {
+        setFailed(true);
+        setMessage(String(e));
+      }
+    }
+  }, [load, current]);
   useEffect(() => {
-    void load().catch((e) => {
-      setFailed(true);
-      setMessage(String(e));
-    });
-  }, [token]);
+    active.current = true;
+    actionLock.current = false;
+    setBusy(false);
+    setRecords([]);
+    void refresh();
+    return () => {
+      active.current = false;
+    };
+  }, [refresh]);
   async function run(fn: () => Promise<unknown>, success: string) {
+    if (actionLock.current) return;
+    actionLock.current = true;
     setBusy(true);
     setFailed(false);
     setMessage('');
     try {
       await fn();
+      if (!active.current || scope.current !== current) return;
       await load();
-      setMessage(success);
+      if (active.current && scope.current === current) setMessage(success);
     } catch (e) {
-      setFailed(true);
-      setMessage(String(e));
+      if (active.current && scope.current === current) {
+        setFailed(true);
+        setMessage(String(e));
+      }
     } finally {
-      setBusy(false);
+      if (active.current && scope.current === current) {
+        actionLock.current = false;
+        setBusy(false);
+      }
     }
   }
+  return { records, loading, busy, message, failed, refresh, run };
+}
+function AdminFeedback({ message, failed }: { message: string; failed: boolean }) {
+  return message ? (
+    <p role={failed ? 'alert' : 'status'} className={failed ? 'error' : 'notice'}>
+      {message}
+    </p>
+  ) : null;
+}
+export function AdminQuiz({ token }: { token: string }) {
+  const {
+    records: questions,
+    loading,
+    busy,
+    message,
+    failed,
+    refresh,
+    run,
+  } = useAdminRecords<AdminQuestion>('/admin/quiz', token);
+  const [q, setQ] = useState('');
+  const [options, setOptions] = useState(['', '', '', '']);
+  const [correct, setCorrect] = useState('');
+  const active = questions.find((question) => question.active);
+  const archive = questions.filter((question) => !question.active);
+  const valid = Boolean(
+    q.trim() &&
+      correct &&
+      options.every((option) => option.trim()) &&
+      new Set(options.map((option) => option.trim().toLowerCase())).size ===
+        options.length,
+  );
   function publish(e: FormEvent) {
     e.preventDefault();
+    if (!valid) return;
     void run(async () => {
       await api('/admin/quiz', token, 'POST', { q, options, correctOption: correct });
       setQ('');
       setOptions(['', '', '', '']);
       setCorrect('');
-    }, 'Quiz published.');
+    }, 'Quiz published. It will appear in Fan zone → Quiz.');
+  }
+  function remove(question: AdminQuestion) {
+    if (
+      window.confirm(
+        question.active
+          ? 'Delete the currently published question? The user quiz will be empty until another is published.'
+          : 'Delete this previous question?',
+      )
+    )
+      void run(
+        () => api('/admin/quiz/' + question.id, token, 'DELETE'),
+        'Question deleted.',
+      );
   }
   return (
     <div className="column">
-      {message && (
-        <p role={failed ? 'alert' : 'status'} className={failed ? 'error' : 'notice'}>
-          {message}
-        </p>
-      )}
       <section className="panel inner">
-        <h2>Quiz management</h2>
+        <div className="section-head">
+          <div>
+            <h2>Quiz management</h2>
+            <p className="muted">
+              Publish a question directly to the users’ quiz section.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="secondary"
+            disabled={loading || busy}
+            onClick={() => void refresh()}
+          >
+            {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
+        <AdminFeedback message={message} failed={failed} />
+        <div className="quiz-current">
+          <div className="section-head">
+            <b>Currently published</b>
+            {active && <span className="livebadge">Active</span>}
+          </div>
+          {loading && !active ? (
+            <p className="muted">Loading quiz…</p>
+          ) : active ? (
+            <>
+              <h3>{active.q}</h3>
+              <div>
+                {active.options.map((option) => (
+                  <div className="quiz-choice-preview" key={option}>
+                    <span>{option}</span>
+                    {option === active.correctOption && <b>Correct answer</b>}
+                  </div>
+                ))}
+              </div>
+              <button
+                className="secondary"
+                type="button"
+                disabled={busy}
+                onClick={() => remove(active)}
+              >
+                Delete active question
+              </button>
+            </>
+          ) : (
+            <p className="muted">No question is currently published.</p>
+          )}
+        </div>
+      </section>
+      <section className="panel inner">
+        <h2>Publish a quiz question</h2>
         <p className="muted">
-          Publishing a new question replaces the active quiz. Previous results are
-          retained.
+          A new question replaces the current one. Previous questions remain listed until
+          you delete them. Past answer results are retained.
         </p>
         <form onSubmit={publish}>
           <label>
@@ -482,6 +612,7 @@ export function AdminGames({ token }: { token: string }) {
               required
               value={q}
               maxLength={500}
+              placeholder="Enter a cricket question"
               onChange={(e) => setQ(e.target.value)}
             />
           </label>
@@ -497,59 +628,88 @@ export function AdminGames({ token }: { token: string }) {
             <select required value={correct} onChange={(e) => setCorrect(e.target.value)}>
               <option value="">Choose correct answer</option>
               {options
-                .filter((o) => o.trim())
-                .map((o, i) => (
-                  <option key={i} value={o}>
-                    {o}
+                .filter((option) => option.trim())
+                .map((option, i) => (
+                  <option key={i} value={option}>
+                    {option}
                   </option>
                 ))}
             </select>
           </label>
-          <button className="primary" disabled={busy}>
-            Publish question
+          <button className="primary" disabled={busy || !valid}>
+            {busy ? 'Publishing…' : 'Publish question'}
           </button>
         </form>
-        {questions.map((question) => (
-          <div className="listrow" key={question.id}>
-            <div className="grow">
-              <b>{question.q}</b>
-              <small>
-                {question.active ? 'Published' : 'Previous'} · Correct:{' '}
-                {question.correctOption}
-              </small>
-            </div>
-            {!question.active && (
+      </section>
+      <section className="panel inner">
+        <h2>Previous questions</h2>
+        {!archive.length && !loading && (
+          <p className="muted">No previous questions yet.</p>
+        )}
+        <div className="quiz-archive">
+          {archive.map((question) => (
+            <article className="quiz-archive-card" key={question.id}>
+              <div className="grow">
+                <b>{question.q}</b>
+                <small className="muted">Correct answer: {question.correctOption}</small>
+              </div>
               <button
                 className="secondary"
+                type="button"
                 disabled={busy}
                 onClick={() =>
                   void run(
                     () => api('/admin/quiz/' + question.id + '/publish', token, 'PUT'),
-                    'Quiz published.',
+                    'Question republished.',
                   )
                 }
               >
                 Publish again
               </button>
-            )}
-            <button
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm('Delete this quiz question?'))
-                  void run(
-                    () => api('/admin/quiz/' + question.id, token, 'DELETE'),
-                    'Quiz deleted.',
-                  );
-              }}
-            >
-              Delete
-            </button>
-          </div>
-        ))}
+              <button
+                className="secondary"
+                type="button"
+                disabled={busy}
+                onClick={() => remove(question)}
+              >
+                Delete
+              </button>
+            </article>
+          ))}
+        </div>
       </section>
+    </div>
+  );
+}
+export function AdminSquads({ token }: { token: string }) {
+  const {
+    records: rosters,
+    loading,
+    busy,
+    message,
+    failed,
+    refresh,
+    run,
+  } = useAdminRecords<Roster>('/admin/rosters', token);
+  const [category, setCategory] = useState('NATIONAL');
+  const [league, setLeague] = useState('');
+  const [team, setTeam] = useState('');
+  const [players, setPlayers] = useState('');
+  return (
+    <div className="column">
+      <AdminFeedback message={message} failed={failed} />
       <section className="panel inner">
-        <h2>Dream XI team squads</h2>
+        <div className="section-head">
+          <h2>Dream XI team squads</h2>
+          <button
+            type="button"
+            className="secondary"
+            disabled={loading || busy}
+            onClick={() => void refresh()}
+          >
+            {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
         <p className="muted">
           Add or update verified players for a particular team. These squads take priority
           over available feed lineups.
