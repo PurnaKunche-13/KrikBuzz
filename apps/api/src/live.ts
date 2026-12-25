@@ -1,5 +1,5 @@
 import { NativeHub } from './native-hub';
-import { bucketFor,bucketPoints,wireBall } from './contract-rules';
+import { bucketFor, bucketPoints, wireBall } from './contract-rules';
 import { settleDelivery } from './settlement';
 import { clampedDelta, WRONG_PREDICTION_PENALTY } from './points';
 import { isApi, isWorker, PublicReads } from './runtime';
@@ -86,7 +86,7 @@ export class LiveGateway {
       !cached &&
       !(await this.reads.read('valid:' + id, 2000, async () =>
         this.db.match.findFirst({
-          where: { id, OR: [{source:matchSource()},{id:'demo',source:'demo'}] },
+          where: { id, source: matchSource() },
           select: { id: true },
         }),
       ))
@@ -113,7 +113,11 @@ export class LiveGateway {
       if (typeof id !== 'string' || id.length > 100) return { error: 'Invalid room' };
       if (id !== 'global') {
         const room = await this.db.communityItem.findUnique({ where: { id } });
-        if (!room || !['room', 'club'].includes(room.kind))
+        if (
+          !room ||
+          room.moderationStatus !== 'APPROVED' ||
+          !['room', 'club'].includes(room.kind)
+        )
           return { error: 'Unknown room' };
         if (
           room.ownerId !== user.id &&
@@ -166,30 +170,58 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     this.sub.on('error', (e) => this.log.warn(e.message));
     this.sub.on('message', (topic, message) => {
       try {
-        if (topic === contractChannel) {const p=JSON.parse(message);this.native.message(p.matchId,p.message);this.gateway.server?.to('match:'+p.matchId).emit('match-message',p.message);}
-        else if (topic === communityChannel) this.gateway.chatChanged(message);
+        if (topic === contractChannel) {
+          const p = JSON.parse(message);
+          this.native.message(p.matchId, p.message);
+          this.gateway.server?.to('match:' + p.matchId).emit('match-message', p.message);
+        } else if (topic === communityChannel) this.gateway.chatChanged(message);
         else if (topic === scoreChannel) {
           if (cricketMode() === 'real') this.gateway.scoreChanged(JSON.parse(message));
-        } else {const event=JSON.parse(message);this.gateway.broadcast(event);this.native.broadcast(event);}
+        } else {
+          const event = JSON.parse(message);
+          this.gateway.broadcast(event);
+          this.native.broadcast(event);
+        }
       } catch (e) {
         this.log.warn(String(e));
       }
     });
-    if (!isWorker()) await this.sub.subscribe(channel, communityChannel, scoreChannel, contractChannel);
+    if (!isWorker())
+      await this.sub.subscribe(channel, communityChannel, scoreChannel, contractChannel);
     if (isApi()) return;
-    for (const [id, name, a, b] of [
-      ['demo','Always-live demo (simulation)','Mumbai Mariners','Chennai Kingsmen'],
-      ...(cricketMode()==='demo' ? [['demo-1','Metro Cup','Mumbai Mariners','Chennai Kingsmen'],['demo-2','Coastal Cup','Vizag Waves','Kochi Falcons']] : [])
-    ]) {
-      await this.db.match.upsert({
-        where:{id}, update:id==='demo'?{paused:false,repeat:true,completedAt:null}: {},
-        create:{id,name,teamA:a,teamB:b,source:'demo',score:initialScore(id,a,b) as unknown as Prisma.InputJsonValue,nextBallAt:new Date(Date.now()+(id==="demo"?2700:BALL_INTERVAL))}
-      });
-    }
+    if (cricketMode() === 'demo')
+      for (const [id, name, a, b] of [
+        ['demo', 'Always-live demo (simulation)', 'Mumbai Mariners', 'Chennai Kingsmen'],
+        ...(cricketMode() === 'demo'
+          ? [
+              ['demo-1', 'Metro Cup', 'Mumbai Mariners', 'Chennai Kingsmen'],
+              ['demo-2', 'Coastal Cup', 'Vizag Waves', 'Kochi Falcons'],
+            ]
+          : []),
+      ]) {
+        await this.db.match.upsert({
+          where: { id },
+          update: id === 'demo' ? { paused: false, repeat: true, completedAt: null } : {},
+          create: {
+            id,
+            name,
+            teamA: a,
+            teamB: b,
+            source: 'demo',
+            score: initialScore(id, a, b) as unknown as Prisma.InputJsonValue,
+            nextBallAt: new Date(Date.now() + (id === 'demo' ? 2700 : BALL_INTERVAL)),
+          },
+        });
+      }
     this.timer = setInterval(() => void this.tick(), 200);
   }
-  async publishMatch(matchId:string,message:any) {
-    try{await this.pub.publish(contractChannel,JSON.stringify({matchId,message}));}catch{this.native.message(matchId,message);this.gateway.server?.to('match:'+matchId).emit('match-message',message);}
+  async publishMatch(matchId: string, message: any) {
+    try {
+      await this.pub.publish(contractChannel, JSON.stringify({ matchId, message }));
+    } catch {
+      this.native.message(matchId, message);
+      this.gateway.server?.to('match:' + matchId).emit('match-message', message);
+    }
   }
   async publishChat(room: string) {
     try {
@@ -204,121 +236,146 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     this.pub.disconnect();
     this.sub.disconnect();
   }
-  async deliverDemo(id:string,force=false,actorId?:string) {
-        return this.db.$transaction(
-          async (tx) => {
-            await lockMatch(tx, id);
-            const m = await tx.match.findUniqueOrThrow({ where: { id: id } });
-            if (
-              m.source !== 'demo' ||
-              m.paused ||
-              m.completedAt ||
-              (m.startsAt && m.startsAt.getTime() > Date.now()) ||
-              (!force && m.nextBallAt.getTime() > Date.now())
-            )
-              return null;
-            const outcome = drawOutcome(),
-              next = new Date(Date.now() + (m.id==="demo"?2700:BALL_INTERVAL));
-            const score = {
-              ...advance(m.score as unknown as Score, outcome, m.teamA, m.teamB),
-              nextBallAt: next.toISOString(),
-            };
-            const event = await tx.ballEvent.create({
-              data: {
-                matchId: m.id,
-                sequence: score.sequence,
-                outcome,
-                score: score as unknown as Prisma.InputJsonValue,
-              },
-            });
-            await settleDelivery(tx, m.id, score.sequence, outcome);
-            // A third-delivery prediction must not carry into another innings or game.
-            if (
-              score.status === 'COMPLETE' ||
-              score.legalBalls >= MAX_BALLS ||
-              score.wickets >= 10
-            ) {
-              await tx.prediction.updateMany({
-                where: { matchId: m.id, sequence: { gt: score.sequence }, points: null },
-                data: { actual: 'VOID', points: 0 },
-              });
-            }
-            if (score.completedOver) {
-              const bucketOver=score.completedOver, actualBucket=bucketFor(bucketOver.runs);
-              for(const bucket of ['0-5','6-10','11+']) await tx.matchOverPick.updateMany({
-                where:{matchId:m.id,game:bucketOver.game,innings:bucketOver.innings,over:bucketOver.over,bucket,points:null},
-                data:{actual:actualBucket,points:bucketPoints(bucket,actualBucket)}
-              });
-              const o = score.completedOver,
-                actual = overOutcome(o.runs);
-              const pendingOver = await tx.overPrediction.findMany({
-                where: {
-                  matchId: m.id,
-                  game: o.game,
-                  innings: o.innings,
-                  over: o.over,
-                  points: null,
-                },
-                orderBy: { userId: 'asc' },
-              });
-              for (const p of pendingOver) {
-                await lockUser(tx, p.userId);
-                const user = await tx.user.findUniqueOrThrow({
-                  where: { id: p.userId },
-                  select: { points: true },
-                });
-                const delta = clampedDelta(
-                  user.points,
-                  p.outcome === actual ? 40 : -WRONG_PREDICTION_PENALTY,
-                );
-                await tx.overPrediction.update({
-                  where: { id: p.id },
-                  data: { actual, points: delta },
-                });
-                await tx.ledger.create({
-                  data: {
-                    userId: p.userId,
-                    kind: 'PREDICTION',
-                    reference: 'over:' + p.id,
-                    delta,
-                  },
-                });
-                await tx.user.update({
-                  where: { id: p.userId },
-                  data: { points: { increment: delta } },
-                });
-              }
-            }
-            await tx.eventOutbox.create({
-              data: {
-                id: event.id,
-                matchId: m.id,
-                sequence: event.sequence,
-                payload: JSON.parse(JSON.stringify(event)),
-              },
-            });
-            await tx.match.update({
-              where: { id: m.id },
-              data: {
-                sequence: score.sequence,
-                score: score as unknown as Prisma.InputJsonValue,
-                nextBallAt: next,
-                ...(!m.repeat && score.status === 'COMPLETE'
-                  ? { completedAt: new Date() }
-                  : {}),
-              },
-            });
-            if(actorId)await tx.audit.create({data:{actorId,action:"SIMULATE_BALL",target:m.id}});
-            return event;
+  async deliverDemo(id: string, force = false, actorId?: string) {
+    if (cricketMode() !== 'demo') return null;
+    return this.db.$transaction(
+      async (tx) => {
+        await lockMatch(tx, id);
+        const m = await tx.match.findUniqueOrThrow({ where: { id: id } });
+        if (
+          m.source !== 'demo' ||
+          m.paused ||
+          m.completedAt ||
+          (m.startsAt && m.startsAt.getTime() > Date.now()) ||
+          (!force && m.nextBallAt.getTime() > Date.now())
+        )
+          return null;
+        const outcome = drawOutcome(),
+          next = new Date(Date.now() + (m.id === 'demo' ? 2700 : BALL_INTERVAL));
+        const score = {
+          ...advance(m.score as unknown as Score, outcome, m.teamA, m.teamB),
+          nextBallAt: next.toISOString(),
+        };
+        const event = await tx.ballEvent.create({
+          data: {
+            matchId: m.id,
+            sequence: score.sequence,
+            outcome,
+            score: score as unknown as Prisma.InputJsonValue,
           },
-          { timeout: 15000 },
-        );
+        });
+        await settleDelivery(tx, m.id, score.sequence, outcome);
+        // A third-delivery prediction must not carry into another innings or game.
+        if (
+          score.status === 'COMPLETE' ||
+          score.legalBalls >= MAX_BALLS ||
+          score.wickets >= 10
+        ) {
+          await tx.prediction.updateMany({
+            where: { matchId: m.id, sequence: { gt: score.sequence }, points: null },
+            data: { actual: 'VOID', points: 0 },
+          });
+        }
+        if (score.completedOver) {
+          const bucketOver = score.completedOver,
+            actualBucket = bucketFor(bucketOver.runs);
+          for (const bucket of ['0-5', '6-10', '11+'])
+            await tx.matchOverPick.updateMany({
+              where: {
+                matchId: m.id,
+                game: bucketOver.game,
+                innings: bucketOver.innings,
+                over: bucketOver.over,
+                bucket,
+                points: null,
+              },
+              data: { actual: actualBucket, points: bucketPoints(bucket, actualBucket) },
+            });
+          const o = score.completedOver,
+            actual = overOutcome(o.runs);
+          const pendingOver = await tx.overPrediction.findMany({
+            where: {
+              matchId: m.id,
+              game: o.game,
+              innings: o.innings,
+              over: o.over,
+              points: null,
+            },
+            orderBy: { userId: 'asc' },
+          });
+          for (const p of pendingOver) {
+            await lockUser(tx, p.userId);
+            const user = await tx.user.findUniqueOrThrow({
+              where: { id: p.userId },
+              select: { points: true },
+            });
+            const delta = clampedDelta(
+              user.points,
+              p.outcome === actual ? 40 : -WRONG_PREDICTION_PENALTY,
+            );
+            await tx.overPrediction.update({
+              where: { id: p.id },
+              data: { actual, points: delta },
+            });
+            await tx.ledger.create({
+              data: {
+                userId: p.userId,
+                kind: 'PREDICTION',
+                reference: 'over:' + p.id,
+                delta,
+              },
+            });
+            await tx.user.update({
+              where: { id: p.userId },
+              data: { points: { increment: delta } },
+            });
+          }
+        }
+        await tx.eventOutbox.create({
+          data: {
+            id: event.id,
+            matchId: m.id,
+            sequence: event.sequence,
+            payload: JSON.parse(JSON.stringify(event)),
+          },
+        });
+        await tx.match.update({
+          where: { id: m.id },
+          data: {
+            sequence: score.sequence,
+            score: score as unknown as Prisma.InputJsonValue,
+            nextBallAt: next,
+            ...(!m.repeat && score.status === 'COMPLETE'
+              ? { completedAt: new Date() }
+              : {}),
+          },
+        });
+        if (actorId)
+          await tx.audit.create({
+            data: { actorId, action: 'SIMULATE_BALL', target: m.id },
+          });
+        return event;
+      },
+      { timeout: 15000 },
+    );
   }
   async tick() {
     if (this.running) return;
     this.running = true;
     try {
-      const due=await this.db.match.findMany({where:{source:'demo',...(cricketMode()==='real'?{id:'demo'}:{}),paused:false,completedAt:null,nextBallAt:{lte:new Date()},OR:[{startsAt:null},{startsAt:{lte:new Date()}}]},select:{id:true}});
+      const due =
+        cricketMode() === 'demo'
+          ? await this.db.match.findMany({
+              where: {
+                source: 'demo',
+                paused: false,
+                completedAt: null,
+                nextBallAt: { lte: new Date() },
+                OR: [{ startsAt: null }, { startsAt: { lte: new Date() } }],
+              },
+              select: { id: true },
+            })
+          : [];
       for (const match of due) {
         await this.deliverDemo(match.id);
       }
@@ -326,7 +383,7 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
         where: {
           publishedAt: null,
           ...(cricketMode() === 'real'
-            ? { OR:[{matchId:{startsWith:'sm-'}},{matchId:'demo'}] }
+            ? { matchId: { startsWith: 'sm-' } }
             : { matchId: { not: { startsWith: 'sm-' } } }),
         },
         orderBy: { createdAt: 'asc' },
@@ -340,7 +397,8 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
             data: { publishedAt: new Date() },
           });
         } catch (e) {
-          this.gateway.broadcast(item.payload);this.native.broadcast(item.payload);
+          this.gateway.broadcast(item.payload);
+          this.native.broadcast(item.payload);
           this.log.warn('Outbox publish deferred');
           break;
         }
@@ -364,7 +422,7 @@ export class MatchController {
     const fetchRows = () =>
       this.db.match
         .findMany({
-          where: { OR:[{source:matchSource()},{id:'demo',source:'demo'}] },
+          where: { source: matchSource() },
           orderBy: [{ completedAt: 'desc' }, { startsAt: 'asc' }],
         })
         .then((rows) => rows.map(correctStoredStatus));
@@ -382,7 +440,7 @@ export class MatchController {
   }
   @Get('schedule') async schedule() {
     const matches = await this.db.match.findMany({
-      where: { OR:[{source:matchSource()},{id:'demo',source:'demo'}] },
+      where: { source: matchSource() },
       orderBy: { startsAt: 'asc' },
     });
     const completed =
@@ -408,22 +466,36 @@ export class MatchController {
   }
   @Get(':id') async one(@Param('id') id: string) {
     return this.reads.read('card:' + id, 400, async () => {
-      const m = await this.db.match.findFirst({ where: { id, OR: [{source:matchSource()},{id:'demo',source:'demo'}] } });
+      const m = await this.db.match.findFirst({
+        where: { id, source: matchSource() },
+      });
       if (!m) throw new NotFoundException('Match not found');
       this.provider.requestDetail(id);
       return correctStoredStatus(m);
     });
   }
-  @Get(':id/balls') async balls(@Param('id') id:string,@Query('since') since='0'){
-    const n=Number(since);
-    if(!/^\d+$/.test(since)||!Number.isSafeInteger(n)) throw new BadRequestException('Invalid cursor');
-    const match=await this.db.match.findUnique({where:{id},select:{sequence:true}});if(!match) throw new NotFoundException('Match not found');
-    const rows=[];let cursor=n;
+  @Get(':id/balls') async balls(@Param('id') id: string, @Query('since') since = '0') {
+    const n = Number(since);
+    if (!/^\d+$/.test(since) || !Number.isSafeInteger(n))
+      throw new BadRequestException('Invalid cursor');
+    const match = await this.db.match.findFirst({
+      where: { id, source: matchSource() },
+      select: { sequence: true },
+    });
+    if (!match) throw new NotFoundException('Match not found');
+    const rows = [];
+    let cursor = n;
     do {
-      const page=await this.db.ballEvent.findMany({where:{matchId:id,sequence:{gt:cursor,lte:match.sequence}},orderBy:{sequence:'asc'},take:500});
-      rows.push(...page.map(wireBall));if(page.length<500)break;cursor=page.at(-1)!.sequence;
-    }while(true);
-    return {balls:rows};
+      const page = await this.db.ballEvent.findMany({
+        where: { matchId: id, sequence: { gt: cursor, lte: match.sequence } },
+        orderBy: { sequence: 'asc' },
+        take: 500,
+      });
+      rows.push(...page.map(wireBall));
+      if (page.length < 500) break;
+      cursor = page.at(-1)!.sequence;
+    } while (true);
+    return { balls: rows };
   }
   @Get(':id/events') async events(
     @Param('id') id: string,
@@ -436,7 +508,7 @@ export class MatchController {
     return this.reads.read(JSON.stringify([id, n, tail === '1']), 300, async () => {
       if (
         !(await this.db.match.findFirst({
-          where: { id, OR: [{source:matchSource()},{id:'demo',source:'demo'}] },
+          where: { id, source: matchSource() },
           select: { id: true },
         }))
       )

@@ -1,3 +1,5 @@
+> **v0.16.2 update:** The practice-point balance is now used for product redemption. Public real cricket has no simulator or legacy points display. These historical notes describe earlier releases; the feed still lacks verifiable pre-delivery timing. The current practice game is free, not a verified timed contest or cash wager.
+
 # v0.15.0 preview — incomplete, not production-approved
 Based on v0.14.2, retaining existing source, schema and deployment configuration. No migration is needed for this limited update. Back up Supabase before any deployment. Do not deploy this preview as a completed prediction release.
 

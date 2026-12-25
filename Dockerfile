@@ -9,6 +9,7 @@ COPY apps/api/prisma apps/api/prisma
 RUN npm ci --include=dev --no-audit --no-fund
 COPY apps apps
 COPY packages packages
+COPY tests/source-consistency.cjs tests/source-consistency.cjs
 FROM dependencies AS api
 RUN npm run build -w @krikbuzz/api
 WORKDIR /app/apps/api

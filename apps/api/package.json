@@ -1,11 +1,11 @@
 {
   "name": "@krikbuzz/api",
-  "version": "0.16.1",
+  "version": "0.18.2",
   "private": true,
   "scripts": {
-    "generate": "prisma generate",
+    "generate": "prisma generate --schema=prisma/schema.prisma",
     "db:push": "prisma db push",
-    "build": "prisma generate && tsc",
+    "build": "node ../../tests/source-consistency.cjs && prisma generate --schema=prisma/schema.prisma && tsc",
     "start": "node dist/main.js",
     "dev": "npm run build && node --watch dist/main.js",
     "test": "node --import tsx --test src/*.test.ts"

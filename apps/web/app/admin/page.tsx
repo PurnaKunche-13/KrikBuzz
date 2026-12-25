@@ -2,6 +2,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { User, MatchView, PlatformUpdate } from '@krikbuzz/contracts';
 import { AdminExpansion } from '../features';
+import { AdminQuiz, AdminSquads } from '../community-widgets';
+import { AdminOrders, orderIsOpen, type RewardOrder } from '../reward-orders';
 import { googleSignIn, signOut, useSession, completeAuthTiming } from '../supabase-auth';
 import { request, uploadRewardImage, rewardImageSrc } from '../http';
 type Reward = {
@@ -15,13 +17,6 @@ type Reward = {
   imageUrl: string;
   version: number;
 };
-type Order = {
-  id: string;
-  reward: Reward;
-  cost: number;
-  status: string;
-  user?: { name: string; email: string };
-};
 type Overview = {
   viewer: User;
   mode: string;
@@ -29,7 +24,7 @@ type Overview = {
   matches: MatchView[];
   predictions: number;
   rewards: Reward[];
-  orders: Order[];
+  orders: RewardOrder[];
 };
 type Access = {
   email: string;
@@ -56,6 +51,8 @@ const tabs = [
   'Orders',
   'Platform updates',
   'Management',
+  'Quiz questions',
+  'Dream XI squads',
 ] as const;
 type Tab = (typeof tabs)[number];
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -497,8 +494,8 @@ export default function AdminPage() {
                     value: admin.rewards.filter((r) => r.active).length,
                   },
                   {
-                    label: 'Pending orders (recent)',
-                    value: admin.orders.filter((o) => o.status === 'PENDING').length,
+                    label: 'Open orders (recent)',
+                    value: admin.orders.filter(orderIsOpen).length,
                   },
                   { label: 'Users (recent)', value: admin.users.length },
                 ].map((x) => (
@@ -515,6 +512,8 @@ export default function AdminPage() {
                     ['Products', 'Add or update rewards, stock and fixed points prices.'],
                     ['Orders', 'View and fulfill point redemption orders.'],
                     ['Platform updates', 'Publish release notes and announcements.'],
+                    ['Quiz questions', 'Publish cricket questions to Fan zone → Quiz.'],
+                    ['Dream XI squads', 'Manage permitted players for each team.'],
                     [
                       'Management',
                       'Manage user accounts, matches, predictions and moderation.',
@@ -731,47 +730,30 @@ export default function AdminPage() {
             </section>
           )}
           {tab === 'Orders' && (
-            <section className="panel inner">
-              <h2>Redemption orders</h2>
-              <p className="muted">
-                Showing the latest 100 orders. Saved order prices do not change when
-                product prices are edited.
-              </p>
-              {!admin.orders.length && <p className="muted">No orders received.</p>}
-              {admin.orders.map((o) => (
-                <div key={o.id} className="listrow">
-                  <div>
-                    <b>{o.reward.name}</b>
-                    <small>
-                      {o.user?.name} · {o.user?.email}
-                    </small>
-                    <small>
-                      {o.cost} pts paid · {o.status}
-                    </small>
-                  </div>
-                  {o.status === 'PENDING' && (
-                    <button
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() => {
-                        if (window.confirm('Mark this order as fulfilled?'))
-                          void action(async () => {
-                            await request('/admin/orders/' + o.id, token, 'PUT', {
-                              status: 'FULFILLED',
-                            });
-                            await loadPage();
-                            setNotice('Order fulfilled');
-                          });
-                      }}
-                    >
-                      Mark fulfilled
-                    </button>
-                  )}
-                </div>
-              ))}
-            </section>
+            <AdminOrders
+              orders={admin.orders}
+              token={token}
+              loading={checking}
+              onRefresh={() => void loadPage()}
+              onSaved={(updated) => {
+                if (latestToken.current !== token) return;
+                setAdmin((old) =>
+                  old
+                    ? {
+                        ...old,
+                        orders: old.orders.map((order) =>
+                          order.id === updated.id ? updated : order,
+                        ),
+                      }
+                    : old,
+                );
+                setNotice('Shipment updated. The customer can see the new status.');
+              }}
+            />
           )}
           {tab === 'Platform updates' && <UpdatePanel token={token} />}
+          {tab === 'Quiz questions' && <AdminQuiz token={token} />}
+          {tab === 'Dream XI squads' && <AdminSquads token={token} />}
           {tab === 'Management' && (
             <>
               <section className="panel inner">

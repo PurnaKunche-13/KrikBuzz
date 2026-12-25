@@ -1,8 +1,8 @@
-# Update the existing Render website to v0.16.1
+# Update the existing Render website to v0.18.1
 
 The v0.14.1 deployment at https://krikbuzz-yidd.onrender.com is now serving the combined website and API. On 24 December 2026, /api/health returned OK, the match list held 52 real fixtures, and protected APIs returned 401 for unauthenticated requests. The dedicated Sportmonks livescores endpoint returned HTTP 400, with five stored fixtures incorrectly marked LIVE despite provider status NS.
 
-v0.16.1 removes the second, unavailable real-match next-ball prediction picker from phone layouts (up to 767px), retaining the interactive practice picker and desktop/tablet behavior. No database migration is added by this UI patch. v0.16.0 adds the exact evaluation contract: always-live demo, native WebSocket replay, email/password authentication, next-over predictions, match chat and grounded AI. It adds two tables via an additive migration. Existing Sportmonks feed, Google login, rewards and data are retained. See [evaluation guide](docs/EVALUATION.md). v0.15.10 improved provider recovery; see [feed recovery](docs/PROVIDER-RECOVERY-V1510.md).
+v0.18.1 adds dedicated chat and quiz administration ([details](docs/CHAT-QUIZ.md)). v0.18.0 adds community games and clubs ([details](docs/COMMUNITY-GAMES.md)). v0.17.0 adds recipient details, 10-day estimated delivery, and shipment tracking. The new additive migration preserves historical orders. v0.16.2 unifies practice points and reward redemption, hides the simulator and legacy prediction grids from the public UI, and adds community moderation review. The additive migration preserves existing community entries, practice history and orders. Back up your database first; do not reset it. Keep CRICKET_DATA_MODE=real. Existing legacy points are not converted or credited a second time.
 
 v0.15.9 moves prediction pickers to the right on laptops and tablets and directly below the score on phones. It also adds a pinned Prettier formatter. No new migration or environment variable is required.
 
@@ -10,14 +10,14 @@ v0.15.8 improves the live feed refresh and the two-team scoreboard. Known battin
 
 1. Extract the ZIP and copy its contents to the root of the existing Git repository. Preserve the repository's .git directory, database settings and private .env. Commit and push the updated files to the branch connected to Render.
 2. In the existing Render service, keep the working environment variables. Add AUTH_JWT_SECRET (a unique generated secret of at least 32 characters), AI_API_KEY, AI_API_URL, AI_MODEL and AI_AUTO_COMMENTARY=true for the evaluator’s email and AI routes. Optional AUTH_ADMIN_EMAIL and AUTH_ADMIN_PASSWORD provision a dedicated email administrator. See docs/EVALUATION.md. For initial recovery, keep SPORTMONKS_POLL_MS at its current value (10000 in the observed deployment). Set SPORTMONKS_MAX_CALLS_PER_HOUR to your verified allocation (1800 only if your provider plan permits it). Once the feed is stable, you can test 2500ms within your plan. Deploy the latest commit. Keep Docker runtime, root Dockerfile, empty Docker Command and /api/health health check. No new service, change of URL, database reset or local Docker session is required.
-3. Confirm the logs contain "Krikbuzz v0.16.1 combined startup". Open https://krikbuzz-yidd.onrender.com/api/health and verify release 0.16.1. Open https://krikbuzz-yidd.onrender.com/api/cricket-data/status and verify health=connected, a fresh lastSuccess, and liveSource=livescores or fixtures-fallback. A zero liveCount can be normal when no match is in progress.
+3. Confirm the logs contain "Krikbuzz v0.18.1 combined startup". Open https://krikbuzz-yidd.onrender.com/api/health and verify release 0.18.1. Open https://krikbuzz-yidd.onrender.com/api/cricket-data/status and verify health=connected, a fresh lastSuccess, and liveSource=livescores or fixtures-fallback. A zero liveCount can be normal when no match is in progress.
 4. Run `node tests/deployment-check.mjs https://krikbuzz-yidd.onrender.com` using Node 22+. The check requires no package installation. For socket and extended checks, run `npm ci --include=dev` then `node tests/site-check.mjs https://krikbuzz-yidd.onrender.com`.
 
 An HTTP 401 indicates a token problem and 403 indicates endpoint/plan access; invalidate neither your token nor database until you have checked the diagnosis. If the fixtures fallback also reports an error, inspect the endpoint and safe diagnostic category in Render logs. Never share or commit SPORTMONKS_API_TOKEN. Google login redirect must be configured in Supabase Auth URL Configuration with Site URL https://krikbuzz-yidd.onrender.com and redirect https://krikbuzz-yidd.onrender.com/auth/callback.
 
 The rest of this guide is for first deployment or recovery of the combined service. Existing v0.14.1 users can keep their current infrastructure.
 
-# One Docker service for Krikbuzz Live v0.16.1
+# One Docker service for Krikbuzz Live v0.18.1
 
 This release can serve the Next.js website, Nest API, Socket.IO and feed jobs together on the current website domain. PostgreSQL and Google login still use Supabase. A private Redis process starts inside the container by default. Use this option for one running instance. The split-service Blueprints are separate alternatives. Do not launch them alongside this option.
 
@@ -41,14 +41,14 @@ This release can serve the Next.js website, Nest API, Socket.IO and feed jobs to
 Do not set PUBLIC_API_URL, API_HOST, INTERNAL_API_URL or NEXT_PUBLIC_API_URL for this single-site setup. Remove any localhost or Docker-only REDIS_URL. If using an external Redis, supply that server's private URL instead. The launcher uses Render's external URL automatically. List any extra HTTPS domains in ADDITIONAL_WEB_ORIGINS. Keep just one instance and allow Render to set PORT. Do not expose Redis.
 
 4. Copy all files inside krikbuzz-live into the repository root and deploy. Keep existing Git history. Set the health check to /api/health when the new routes are available. /health is also supported. The expected logs mention migrations, Nest application startup and API routes. In the browser, open /api/cricket-data/status and /api/matches?compact=1. An HTML 404 means the wrong image or start command is serving traffic.
-5. Supabase Auth Site URL should be https://krikbuzz-yidd.onrender.com. Allow https://krikbuzz-yidd.onrender.com/auth/callback as a redirect. Keep the Google Cloud callback set to the one supplied by Supabase. If you change domains update the redirect list. Open the new deployment in a private tab and check the v0.16.1 label.
+5. Supabase Auth Site URL should be https://krikbuzz-yidd.onrender.com. Allow https://krikbuzz-yidd.onrender.com/auth/callback as a redirect. Keep the Google Cloud callback set to the one supplied by Supabase. If you change domains update the redirect list. Open the new deployment in a private tab and check the v0.18.1 label.
 
 ## Match local integrations
 
 - Set AI_API_KEY, AI_MODEL, AI_API_URL and AI_MODERATION_URL to the working server-side settings. AI_AUTO_COMMENTARY=true enables automatic commentary. Without an AI key the analyst can still answer basic schedule questions and show labeled scorecard summaries.
 - Preserve your VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT for browser push. Enable notifications again on the new origin. Test a future reminder on an HTTPS device.
 - Copy the SPORTMONKS_* polling and schedule settings only within your provider quota. Default polling is 2.5 s. For a licensed push sender use /api/cricket-data/push and see docs/DELIVERY.md. Leave PUSH_MATCH_IDS empty until a sender is running. An active mapping disables polling for those fixtures.
-- Keep CRICKET_DATA_MODE=real for hosted real data. The clearly labelled evaluator demo now runs alongside it, with separate match-only points. Live match practice predictions use a separate, non-redeemable points balance; reward-bearing predictions for real games still require a verified pre-delivery cutoff. See [Live match practice](docs/LIVE-PRACTICE.md). The retired Google score route stays disabled.
+- Keep CRICKET_DATA_MODE=real. Practice points are the only public reward balance. They can redeem products; old legacy balances are retained internally and excluded. The simulator no longer runs in real mode. Community: use existing AI configuration or optionally configure AI_MODERATION_API_KEY plus AI_MODERATION_URL for a separate OpenAI-compatible moderation service. Posts submitted during outages await private review under Admin → Community moderation.
 
 ## Verification and recovery
 

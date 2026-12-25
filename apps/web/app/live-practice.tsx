@@ -163,8 +163,8 @@ export function LivePractice({
       </div>
       <p className="muted">
         Pick the third recorded delivery (including wides and no-balls). Practice points
-        are not redeemable; this feed cannot verify pre-delivery timing. Incorrect picks
-        deduct up to 3 points, never below zero.
+        can be used in the Reward store. This feed cannot verify pre-delivery timing.
+        Incorrect picks deduct up to 3 points, never below zero.
       </p>
       <p role="status" className="muted">
         {!token
