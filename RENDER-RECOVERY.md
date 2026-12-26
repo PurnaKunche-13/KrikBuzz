@@ -1,0 +1,9 @@
+# Render recovery candidate
+
+The prior blueprints already declared AUTH_JWT_SECRET; existing manually created services do not automatically inherit Blueprint variables. This revision changes all blueprints to request a stable operator-supplied secret, and the combined launcher validates it before migrations. Preserve an existing signing key; if none exists, generate once using `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`. Store it in Render Environment, never Git. Use the same key on every API replica. Set DATABASE_URL to the existing Supabase database connection URI, not the public API URL. Set CRICKET_DATA_MODE=demo (or real with a licensed token). Combined Docker uses local Redis if REDIS_URL is absent; distributed instances must use the same external Redis. The launcher checks Redis before applying existing Prisma migrations. Back up the database before deployment. Do not reset it.
+
+For live AI configure AI_API_KEY, AI_API_URL, AI_MODEL and moderation credentials as appropriate. For push configure VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT. Keep private keys server-side. Configure Google OAuth redirect origins in Supabase if retained.
+
+After deployment check /api/health, /api/matches and /api/matches/demo/balls?since=0. Run `npm ci` then `npm run build` and `npm test` locally. With permission to test the deployed service, run `AUTHORIZED_LOAD_TEST=yes LIVE_BALLS=300 node tests/contract-live.mjs https://YOUR-SERVICE.onrender.com` (PowerShell: set $env:AUTHORIZED_LOAD_TEST='yes'; $env:LIVE_BALLS='300' first). The script checks clock uncertainty, sequence and scoreboard agreement; it does not generate mixed workload. Do not run larger stages on free Render. Use an isolated staging environment.
+
+This is a partial recovery candidate, not a certified release. No remote configuration was changed. No two-hour endurance or new capacity test was performed.

@@ -5,6 +5,10 @@ import WebSocket from 'ws';
 import assert from 'node:assert/strict';
 const origins = process.argv.slice(2).map((x) => new URL(x).origin);
 if (!origins.length || origins.length > 2) throw Error('Provide one or two API origins');
+const count = Number(process.env.LIVE_BALLS || 300);
+assert.ok(Number.isSafeInteger(count) && count >= 1 && count <= 3600);
+if (origins.some(o => !/^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(o)))
+  assert.equal(process.env.AUTHORIZED_LOAD_TEST, 'yes', 'Obtain authorization before remote load testing');
 const sockets = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const req = async (origin, path) => {
@@ -53,6 +57,7 @@ function connect(i, cursor) {
     ws.on('message', (data) => {
       const at = Date.now(),
         p = JSON.parse(data);
+      if (p.type === 'replay_complete') { resolve(state); return; }
       if (p.type !== 'ball') return;
       if (state.received.has(p.seq)) state.duplicates++;
       const last = state.ordered.at(-1) ?? cursor;
@@ -62,7 +67,7 @@ function connect(i, cursor) {
       state.received.set(p.seq, { p, at });
     });
     ws.on('error', reject);
-    ws.on('open', () => resolve(state));
+    ws.on('close', () => reject(Error('Connection closed before replay completed')));
   });
 }
 async function wait(fn, ms = 45000) {
@@ -83,8 +88,12 @@ try {
     });
   await wait(() => liveSeq() !== undefined);
   const start = liveSeq(),
-    seqs = Array.from({ length: 10 }, (_, i) => start + i);
-  await wait(() => peers.every((p) => seqs.every((s) => p.received.has(s))), 45000);
+    seqs = Array.from({ length: count }, (_, i) => start + i);
+  await wait(() => peers.every((p) => seqs.every((s) => p.received.has(s))), count * 3500 + 45000);
+  for (const seq of seqs) {
+    const canonical = JSON.stringify(peers[0].received.get(seq).p.score);
+    for (const peer of peers) assert.equal(JSON.stringify(peer.received.get(seq).p.score), canonical, `Score mismatch at ${seq}`);
+  }
   const samples = [],
     upper = [];
   for (const p of peers)
@@ -116,6 +125,8 @@ try {
     clients: 50,
     liveBalls: seqs.length,
     samples: samples.length,
+    expected: 50 * count,
+    averageMs: samples.reduce((a,b)=>a+b,0)/samples.length,
     clockCalibration: clocks,
     estimatedMs: stats(samples),
     conservativeUpperBoundMs: stats(upper),

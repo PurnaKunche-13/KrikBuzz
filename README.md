@@ -69,3 +69,5 @@ The contract test uses real HTTP and 50 native WS connections across two separat
 ## Previously added functionality
 
 Legacy store, social, club, quiz, Dream XI, Google login and admin source remain, but the evaluator demo uses a single mandatory over-prediction interface. Optional demo simulation fixtures are disabled by default; set KB_EXTRA_SIMULATORS=true only if needed. Legacy next-ball/store-credit predictions are rejected for demo, whose leaderboard is separate. Historical documentation is in docs/README-v0.19.0.md and docs/START-HERE-v0.19.0.md; use this README for current deployment guidance.
+
+See [Render recovery candidate](RENDER-RECOVERY.md) for stable JWT configuration and the extended benchmark.
