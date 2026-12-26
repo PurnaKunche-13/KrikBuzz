@@ -386,7 +386,7 @@ export function DemoCentre({
             <div className="demo-current"><span>Striker: {s.batters?.[s.striker ?? 0]?.name ?? '—'}</span><span>Non-striker: {s.batters?.[s.nonStriker ?? 1]?.name ?? '—'}</span><span>Last bowler: {s.lastBowler ?? '—'}</span><span>Partnership: {s.partnership ?? 0} ({s.partnershipBalls ?? '—'} balls)</span></div>
             <div className="timeline smallballs">
               {balls.slice(-8).map((b) => (
-                <span key={b.id}>{b.outcome}</span>
+                <span key={b.id}>{({DOT:'0',ONE:'1',TWO:'2',THREE:'3',FOUR:'4',SIX:'6',WICKET:'W',WIDE:'WD',NO_BALL:'NB'} as Record<string,string>)[b.outcome] ?? b.outcome}</span>
               ))}
             </div>
           </>
@@ -401,7 +401,7 @@ export function DemoCentre({
           </div>
         )}
       </section>
-      <section className="panel inner" id="demo-predictions">
+      <div className="demo-side-stack"><section className="panel inner" id="demo-predictions">
         <h3>Predict the next over</h3>
         {!token ? (
           <button className="primary" onClick={onSignIn}>
@@ -469,6 +469,20 @@ export function DemoCentre({
         )}
         {actionError && <p role="alert">{actionError}</p>}
       </section>
+      <section className="panel inner" id="demo-leaderboard">
+        <h3>Match leaderboard</h3>
+        {ranks.length ? (
+          ranks.map((r) => (
+            <p key={r.userId} className={r.userId === userId ? 'accent' : ''}>
+              #{r.rank} · {r.name} · {r.points} pts
+            </p>
+          ))
+        ) : (
+          <p className="muted">Rankings appear after an over settles.</p>
+        )}
+      </section>
+      </div>
+      <div className="demo-main-stack">
       <section className="panel inner">
         <h3>Player scorecard</h3>
         {s ? <Scorecard score={s} /> : <p>Waiting for delivery data.</p>}
@@ -487,7 +501,7 @@ export function DemoCentre({
                   <small>{overs(b.score.legalBalls)}</small>
                 </span>
                 <div className="demo-comment-copy">
-                  <span className={"demo-outcome outcome-" + b.outcome.toLowerCase()}>{b.outcome}</span>
+                  <span className={"demo-outcome outcome-" + b.outcome.toLowerCase()}>{({DOT:'0',ONE:'1',TWO:'2',THREE:'3',FOUR:'4',SIX:'6',WICKET:'W',WIDE:'WD',NO_BALL:'NB'} as Record<string,string>)[b.outcome] ?? b.outcome}</span>
                   <strong>{ai[b.id] ?? b.score.commentary ?? b.outcome}</strong>
                   <small>
                     {ai[b.id]
@@ -502,18 +516,7 @@ export function DemoCentre({
           <p className="muted">Waiting for the first delivery.</p>
         )}
       </section>
-      <section className="panel inner" id="demo-leaderboard">
-        <h3>Match leaderboard</h3>
-        {ranks.length ? (
-          ranks.map((r) => (
-            <p key={r.userId} className={r.userId === userId ? 'accent' : ''}>
-              #{r.rank} · {r.name} · {r.points} pts
-            </p>
-          ))
-        ) : (
-          <p className="muted">Rankings appear after an over settles.</p>
-        )}
-      </section>
+      </div>
       <section className="panel inner">
         <h3>Fan chat</h3>
         <div className="contract-chat" aria-live="polite">

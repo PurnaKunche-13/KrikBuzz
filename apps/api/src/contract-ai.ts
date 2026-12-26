@@ -41,10 +41,12 @@ export async function aiChoice(
         signal: AbortSignal.timeout(8000),
       },
     );
-    if (!r.ok) return null;
+    if (!r.ok) { console.warn('[AI] provider HTTP status=' + r.status); return null; }
     const v = (await r.json())?.choices?.[0]?.message?.content?.trim();
-    return choices.includes(v) ? v : null;
-  } catch {
+    if (!choices.includes(v)) { console.warn('[AI] invalid choice response'); return null; }
+    return v;
+  } catch (error) {
+    console.warn('[AI] request failure category=' + (error instanceof Error ? error.name : 'unknown'));
     return null;
   }
 }

@@ -16,6 +16,7 @@ import { MAX_BALLS } from './engine';
 export class CommentaryWorker implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private busy = false;
+  private nextBackfill = 0;
   private log = new Logger(CommentaryWorker.name);
   constructor(
     private db: Db,
@@ -35,12 +36,15 @@ export class CommentaryWorker implements OnModuleInit, OnModuleDestroy {
     try {
       // The durable BallEvent log itself is the source of jobs: no lost enqueue if the process crashes.
       // Backfill historic deliveries as well as new ones; exclude non-delivery provider corrections.
+      if (Date.now() >= this.nextBackfill) {
       await this.db.$executeRaw`
         INSERT INTO "ContractAIJob" ("eventId","matchId","sequence")
         SELECT b.id,b."matchId",b.sequence FROM "BallEvent" b
         LEFT JOIN "ContractAIJob" j ON j."eventId"=b.id
         WHERE b."matchId"='demo' AND j."eventId" IS NULL AND b."eventKind"='DELIVERY'
-        ORDER BY b."createdAt" ASC LIMIT 200 ON CONFLICT ("eventId") DO NOTHING`;
+        ORDER BY b."createdAt" ASC LIMIT 40 ON CONFLICT ("eventId") DO NOTHING`;
+      this.nextBackfill = Date.now() + 15000;
+      }
       if (!process.env.AI_API_KEY?.trim() || process.env.AI_AUTO_COMMENTARY === 'false')
         return;
       const now = new Date(),
@@ -52,8 +56,8 @@ export class CommentaryWorker implements OnModuleInit, OnModuleDestroy {
           nextAttemptAt: { lte: now },
           OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }],
         },
-        orderBy: { nextAttemptAt: 'asc' },
-        take: 8,
+        orderBy: [{ nextAttemptAt: 'asc' }, { sequence: 'desc' }],
+        take: 2,
       });
       await Promise.allSettled(
         jobs.map(async (job) => {
@@ -125,11 +129,11 @@ export class CommentaryWorker implements OnModuleInit, OnModuleDestroy {
               data: {
                 leaseUntil: null,
                 nextAttemptAt: new Date(
-                  Date.now() + Math.min(300000, 2000 * 2 ** Math.min(job.attempts, 8)),
+                  Date.now() + Math.min(300000, 2000 * 2 ** Math.min(job.attempts, 8) + Math.floor(Math.random() * 1000)),
                 ),
               },
             });
-            this.log.warn('AI job deferred: ' + job.eventId);
+            this.log.warn('AI job deferred: ' + job.eventId + ' category=' + (e instanceof Error ? e.name : 'unknown') + ' code=' + ((e as {code?: string})?.code ?? 'AI_OR_PUBLICATION')); 
           }
         }),
       );

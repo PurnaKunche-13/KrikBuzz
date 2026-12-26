@@ -86,7 +86,19 @@ export function advance(
   teamA: string,
   teamB: string,
 ): Score {
-  let s = { ...prev };
+  // Preserve existing statistics while mapping legacy demo labels on subsequent deliveries.
+  const rename = (name: string) => {
+    for (const team of [teamA, teamB]) {
+      const index = roster(team).findIndex((_, i) => name === `${team} Player ${i + 1}`);
+      if (index >= 0) return roster(team)[index];
+    }
+    return name;
+  };
+  let s = { ...prev,
+    ...(prev.batters ? {batters: prev.batters.map(b => ({...b, name: rename(b.name)}))} : {}),
+    ...(prev.bowlers ? {bowlers: prev.bowlers.map(b => ({...b, name: rename(b.name)}))} : {}),
+    ...(prev.lastBowler ? {lastBowler: rename(prev.lastBowler)} : {}),
+  };
   const seq = prev.sequence + 1;
   if (s.status === 'COMPLETE')
     s = initialScore(s.matchId, teamA, teamB, s.game + 1, prev.sequence);

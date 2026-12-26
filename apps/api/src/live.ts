@@ -221,7 +221,7 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     }
     if (isApi()) return;
     this.timer = setInterval(() => void this.tick(), 200);
-    this.settlementTimer = setInterval(() => void this.settlePending(), 500);
+    this.settlementTimer = setInterval(() => void this.settlePending(), 1000);
     this.publicationTimer = setInterval(() => void this.flushOutbox(), 450);
   }
   async publishMatch(matchId: string, message: any) {
@@ -375,11 +375,15 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
       const pending = await this.db.eventOutbox.findMany({
         where: { settledAt: null, matchId: 'demo' },
         orderBy: { createdAt: 'asc' },
-        take: 100,
+        take: 10,
       });
       for (const item of pending) {
         const score = (item.payload as any).score as Score;
         const o = score?.completedOver;
+        if (!o) {
+          await this.db.eventOutbox.updateMany({where: {id: item.id, settledAt: null}, data: {settledAt: new Date()}});
+          continue;
+        }
         await this.db.$transaction(async (tx) => {
           // Conditional writes make a repeated or concurrent settlement harmless.
           if (o) {

@@ -4228,3 +4228,7 @@ main > .panel + .column {
 .demo-outcome.outcome-four {background:#1d4ed8;}.demo-outcome.outcome-six {background:#166534;}.demo-outcome.outcome-wicket {background:#991b1b;}.demo-outcome.outcome-wide,.demo-outcome.outcome-no_ball {background:#92400e;}
 .demo-current {display:flex;flex-wrap:wrap;gap:8px 20px;font-size:.85rem;}
 .demo-centre .scorecard {padding:0;min-width:0;}.demo-centre .table-scroll {max-width:100%;overflow-x:auto;}
+
+.demo-main-stack,.demo-side-stack {display:flex;flex-direction:column;gap:14px;min-width:0;align-items:stretch;}
+.demo-centre > .demo-main-stack,.demo-centre > .demo-side-stack {align-self:start;}
+@media(min-width:1000px){.demo-centre > .demo-main-stack{grid-column:1;grid-row:2}.demo-centre > .demo-side-stack{grid-column:2;grid-row:2}}
