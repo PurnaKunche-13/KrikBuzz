@@ -1,5 +1,5 @@
 export const cricketMode = () =>
-  process.env.CRICKET_DATA_MODE === 'demo' ? 'demo' : 'real';
+  process.env.CRICKET_DATA_MODE === 'real' ? 'real' : 'demo';
 export const matchSource = () => (cricketMode() === 'demo' ? 'demo' : 'sportmonks');
 // The evaluator match is available independently of external data configuration.
 export const sourceFor = (id: string) => (id === 'demo' ? 'demo' : matchSource());

@@ -92,32 +92,10 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
     if (this.running) return;
     this.running = true;
     try {
-      const due = await this.db.fanReminder.findMany({
-        where: { sent: false, dueAt: { lte: new Date() } },
-        take: 100,
-      });
-      for (const r of due) {
-        const m = await this.db.match.findUnique({ where: { id: r.matchId } });
-        if (m && m.source === sourceFor(r.matchId))
-          await this.notify(
-            r.userId,
-            'reminder:' + r.id,
-            r.kind + ' reminder',
-            m.name +
-              ' • ' +
-              m.teamA +
-              ' vs ' +
-              m.teamB +
-              (m.source === 'demo' ? ' (simulation)' : ''),
-          );
-        await this.db.fanReminder.update({ where: { id: r.id }, data: { sent: true } });
-      }
       const events = await this.db.eventOutbox.findMany({
         where: {
           notifiedAt: null,
-          ...(matchSource() === 'sportmonks'
-            ? { OR: [{ matchId: 'demo' }, { matchId: { startsWith: 'sm-' } }] }
-            : { matchId: { not: { startsWith: 'sm-' } } }),
+          matchId: 'demo',
         },
         orderBy: { createdAt: 'asc' },
         take: 50,
@@ -125,40 +103,9 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
       for (const e of events) {
         const ball = e.payload as unknown as BallEvent;
         const s = ball.score;
-        if (
-          ball.outcome === 'WICKET' ||
-          ball.outcome === 'SIX' ||
-          s.status === 'COMPLETE' ||
-          s.legalBalls === 1
-        ) {
-          const profiles = await this.db.fanProfile.findMany({
-            where: { OR: [{ wickets: true }, { smart: true }] },
-          });
-          for (const p of profiles) {
-            const team = p.favoriteTeam.toLowerCase(),
-              player = p.favoritePlayer.toLowerCase();
-            const matchesTeam =
-              !!team &&
-              [s.batting, s.bowling].some((x) => x.toLowerCase().includes(team));
-            const matchesPlayer =
-              !!player &&
-              [s.lastBatter, s.lastBowler].some((x) => x?.toLowerCase().includes(player));
-            if (
-              (ball.outcome === 'WICKET' && p.wickets) ||
-              (p.smart && (matchesTeam || matchesPlayer))
-            )
-              await this.notify(
-                p.userId,
-                'ball:' + e.id,
-                ball.outcome === 'WICKET'
-                  ? 'Wicket!'
-                  : s.status === 'COMPLETE'
-                    ? 'Match complete'
-                    : 'Cricket update',
-                (s.commentary || '') +
-                  (s.scoreAvailable === false ? '' : ' ' + s.runs + '/' + s.wickets),
-              );
-          }
+        if (ball.outcome === 'WICKET') {
+          const subscribers = await this.db.fanPushSubscription.findMany({ distinct: ['userId'], select: { userId: true } });
+          for (const p of subscribers) await this.notify(p.userId, 'ball:' + e.id, 'Wicket!', (s.commentary || '') + ' ' + s.runs + '/' + s.wickets);
         }
         await this.db.eventOutbox.update({
           where: { id: e.id },

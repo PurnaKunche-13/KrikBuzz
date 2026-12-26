@@ -39,7 +39,7 @@ export class CommentaryWorker implements OnModuleInit, OnModuleDestroy {
         INSERT INTO "ContractAIJob" ("eventId","matchId","sequence")
         SELECT b.id,b."matchId",b.sequence FROM "BallEvent" b
         LEFT JOIN "ContractAIJob" j ON j."eventId"=b.id
-        WHERE j."eventId" IS NULL AND b."eventKind"='DELIVERY'
+        WHERE b."matchId"='demo' AND j."eventId" IS NULL AND b."eventKind"='DELIVERY'
         ORDER BY b."createdAt" ASC LIMIT 200 ON CONFLICT ("eventId") DO NOTHING`;
       if (!process.env.AI_API_KEY?.trim() || process.env.AI_AUTO_COMMENTARY === 'false')
         return;
@@ -47,6 +47,7 @@ export class CommentaryWorker implements OnModuleInit, OnModuleDestroy {
         lease = new Date(Date.now() + 45000);
       const jobs = await this.db.contractAIJob.findMany({
         where: {
+          matchId: 'demo',
           completedAt: null,
           nextAttemptAt: { lte: now },
           OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }],

@@ -29,6 +29,7 @@ export class MatchContractController {
     private live: LiveService,
   ) {}
   private async match(id: string) {
+    if (id !== 'demo') throw new NotFoundException('Match not found');
     const m = await this.db.match.findUnique({ where: { id } });
     if (!m || m.source !== sourceFor(id)) throw new NotFoundException('Match not found');
     return m;

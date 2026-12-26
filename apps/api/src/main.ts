@@ -6,23 +6,12 @@ import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { NativeHub } from './native-hub';
 import { MatchContractController } from './match-contract';
 import { Db } from './db';
-import { RewardImageController } from './reward-image';
 import { AuthService, AuthController, AuthGuard } from './auth';
 import { LiveService, LiveGateway, MatchController } from './live';
-import {
-  AdminController,
-  PredictionController,
-  LeaderboardController,
-  RewardsController,
-  PlatformController,
-} from './fans';
 import { checkConfig, isWorker, ownWorker, PublicReads } from './runtime';
-import { cricketMode } from './data-mode';
 
 import { FastScoreService } from './fast-score';
-import { SportmonksService, CricketDataController } from './sportmonks';
-import { CommunityController } from './community';
-import { CricketController, CricketAdminController } from './cricket-management';
+import { SportmonksService } from './sportmonks';
 import { CommentaryController, CommentaryWorker } from './ai-commentary';
 import { NotificationController, NotificationWorker } from './notifications';
 @Controller()
@@ -56,24 +45,7 @@ class Health {
 }
 @Module({
   imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 300 }])],
-  controllers: [
-    RewardImageController,
-    CricketDataController,
-    CommentaryController,
-    NotificationController,
-    CommunityController,
-    CricketController,
-    CricketAdminController,
-    Health,
-    AuthController,
-    MatchController,
-    MatchContractController,
-    PredictionController,
-    LeaderboardController,
-    RewardsController,
-    PlatformController,
-    AdminController,
-  ],
+  controllers: [Health, AuthController, MatchController, MatchContractController, CommentaryController, NotificationController],
   providers: [
     FastScoreService,
     SportmonksService,
@@ -90,6 +62,8 @@ class Health {
 })
 class AppModule {}
 async function main() {
+  process.env.CRICKET_DATA_MODE = 'demo';
+  process.env.KB_EXTRA_SIMULATORS = 'false';
   checkConfig(process.env);
   if (isWorker()) {
     const release = await ownWorker(process.env.REDIS_URL!);

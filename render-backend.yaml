@@ -24,7 +24,7 @@ services:
       - key: KB_ROLE
         value: api
       - key: CRICKET_DATA_MODE
-        value: real
+        value: demo
       - key: REDIS_URL
         fromService:
           type: keyvalue
@@ -59,7 +59,7 @@ services:
       - key: KB_ROLE
         value: worker
       - key: CRICKET_DATA_MODE
-        value: real
+        value: demo
       - key: REDIS_URL
         fromService:
           type: keyvalue

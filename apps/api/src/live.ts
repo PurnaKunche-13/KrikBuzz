@@ -249,7 +249,7 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     this.sub.disconnect();
   }
   async deliverDemo(id: string, force = false, actorId?: string) {
-    if (id !== 'demo' && cricketMode() !== 'demo') return null;
+    if (id !== 'demo') return null;
     const committed = await this.db.$transaction(
       async (tx) => {
         await lockMatch(tx, id);
@@ -263,7 +263,7 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
         )
           return null;
         const outcome = drawOutcome(),
-          next = new Date(Date.now() + (m.id === 'demo' ? 2000 : BALL_INTERVAL));
+          next = new Date(m.id === 'demo' && !force ? Math.max(m.nextBallAt.getTime() + 2000, Date.now() + 1000) : Date.now() + (m.id === 'demo' ? 2000 : BALL_INTERVAL));
         const score = {
           ...advance(
             { ...(m.score as unknown as Score), sequence: m.sequence },
@@ -372,7 +372,7 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     this.settling = true;
     try {
       const pending = await this.db.eventOutbox.findMany({
-        where: { settledAt: null, matchId: { not: { startsWith: 'sm-' } } },
+        where: { settledAt: null, matchId: 'demo' },
         orderBy: { createdAt: 'asc' },
         take: 100,
       });
@@ -461,9 +461,7 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
       const unsent = await this.db.eventOutbox.findMany({
         where: {
           publishedAt: null,
-          ...(cricketMode() === 'real'
-            ? { OR: [{ matchId: 'demo' }, { matchId: { startsWith: 'sm-' } }] }
-            : { matchId: { not: { startsWith: 'sm-' } } }),
+          matchId: 'demo',
         },
         orderBy: { createdAt: 'asc' },
         take: 100,
@@ -501,7 +499,7 @@ export class MatchController {
     const fetchRows = () =>
       this.db.match
         .findMany({
-          where: visibleMatches(),
+          where: { id: 'demo', source: 'demo' },
           orderBy: [{ completedAt: 'desc' }, { startsAt: 'asc' }],
         })
         .then((rows) => rows.map(correctStoredStatus));
@@ -519,7 +517,7 @@ export class MatchController {
   }
   @Get('schedule') async schedule() {
     const matches = await this.db.match.findMany({
-      where: visibleMatches(),
+      where: { id: 'demo', source: 'demo' },
       orderBy: { startsAt: 'asc' },
     });
     const completed =
@@ -549,7 +547,7 @@ export class MatchController {
         where: { id, source: sourceFor(id) },
       });
       if (!m) throw new NotFoundException('Match not found');
-      this.provider.requestDetail(id);
+      if (id !== 'demo' && cricketMode() === 'real') this.provider.requestDetail(id);
       return correctStoredStatus(m);
     });
   }

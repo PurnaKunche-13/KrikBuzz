@@ -4216,3 +4216,5 @@ main > .panel + .column {
 .demo-skeleton span:last-child{width:55%;}
 @keyframes demo-pulse{to{background-position:-200% 0;}}
 @media(prefers-reduced-motion:reduce){.demo-skeleton span{animation:none;}}
+
+.evaluation-shell {max-width:1100px;min-width:0;} .evaluation-shell > .panel {margin:16px 0;} .evaluation-shell .top {flex-wrap:wrap;} .evaluation-shell button:focus-visible,.evaluation-shell a:focus-visible {outline:2px solid #b9f869;outline-offset:3px;}
