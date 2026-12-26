@@ -1,0 +1,6 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> krikbuzz-live@0.20.0 test:community-http
+> node tests/community-http.cjs
+
+PASS actual community HTTP routes; quiz answer privacy, admin authorization, public local posts, polls and members-only chat.

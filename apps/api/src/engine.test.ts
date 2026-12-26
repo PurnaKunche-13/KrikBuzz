@@ -71,3 +71,21 @@ test('v15 rewards and no loss', () => {
   }
   assert.equal(predictionPoints('UNKNOWN', 'UNKNOWN'), 0);
 });
+
+test('serialized restart continues sequence and partial chase over counts extras', () => {
+  let s = initialScore('demo', 'A', 'B');
+  s = advance(s, 'ONE', 'A', 'B');
+  for (let i = 1; i < MAX_BALLS; i++) s = advance(s, 'DOT', 'A', 'B');
+  s = advance(JSON.parse(JSON.stringify(s)), 'NO_BALL', 'A', 'B');
+  assert.equal(s.innings, 2);
+  assert.equal(s.legalBalls, 0);
+  assert.equal(s.runs, 1);
+  s = advance(s, 'WIDE', 'A', 'B');
+  assert.equal(s.status, 'COMPLETE');
+  assert.equal(s.completedOver?.runs, 2);
+  assert.equal(s.completedOver?.over, 1);
+  assert.equal(s.sequence, MAX_BALLS + 2);
+  s = advance(JSON.parse(JSON.stringify(s)), 'DOT', 'A', 'B');
+  assert.equal(s.game, 2);
+  assert.equal(s.sequence, MAX_BALLS + 3);
+});

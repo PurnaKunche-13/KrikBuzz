@@ -1,0 +1,10 @@
+{
+  clients: 100,
+  expected: 2000,
+  received: 2000,
+  p50ms: 28.26,
+  p95ms: 117.68,
+  p99ms: 190.57,
+  maxMs: 192.26,
+  over1s: 0
+}

@@ -1,0 +1,6 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> krikbuzz-live@0.20.0 test:community-ui
+> node --import tsx tests/community-render.cjs
+
+PASS poll composer and vote display, quiz and legacy squad admin render.

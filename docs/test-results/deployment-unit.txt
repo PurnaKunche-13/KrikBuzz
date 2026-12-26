@@ -1,0 +1,16 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> krikbuzz-live@0.20.0 test:deployment
+> node --test tests/deployment-check.test.mjs
+
+✔ recognizes a healthy combined deployment even between fixtures (1609.265024ms)
+✔ detects the exact frontend-only failure observed on Render (1575.287371ms)
+✔ detects a not-started fixture incorrectly displayed as live (464.886425ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4309.549957

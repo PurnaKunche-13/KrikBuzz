@@ -1,0 +1,18 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> krikbuzz-live@0.20.0 test:contract
+> node tests/evaluation-contract.cjs
+
+PASS exact HTTP contract, email credentials, admin denial, over locking (including wides), 10/3 settlement, chat rate limit and moderation, grounded Q&A.
+PASS 50 actual WebSocket clients across two hubs; ordered fan-out, REST and reconnect replay (DB and Redis doubles).
+{
+  "environment": "local DB/broker doubles, same host clock",
+  "samples": 400,
+  "p50": 14,
+  "p95": 25,
+  "p99": 27,
+  "max": 29,
+  "missing": 0,
+  "duplicates": 0,
+  "delayed": 0
+}

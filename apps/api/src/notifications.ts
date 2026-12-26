@@ -20,7 +20,7 @@ import { AuthGuard, AuthRequest } from './auth';
 import { parse } from './security';
 import { z } from 'zod';
 import webpush from 'web-push';
-import { matchSource } from './data-mode';
+import { matchSource, sourceFor } from './data-mode';
 import type { BallEvent } from '@krikbuzz/contracts';
 const allowedPush = (endpoint: string) => {
   try {
@@ -76,7 +76,7 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
       try {
         await webpush.sendNotification(
           sub.data as unknown as webpush.PushSubscription,
-          JSON.stringify({ title, body: detail }),
+          JSON.stringify({ title, body: detail, tag: key }),
           { TTL: 300, timeout: 3000 },
         );
       } catch (e) {
@@ -98,7 +98,7 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
       });
       for (const r of due) {
         const m = await this.db.match.findUnique({ where: { id: r.matchId } });
-        if (m && m.source === matchSource())
+        if (m && m.source === sourceFor(r.matchId))
           await this.notify(
             r.userId,
             'reminder:' + r.id,
@@ -116,7 +116,7 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
         where: {
           notifiedAt: null,
           ...(matchSource() === 'sportmonks'
-            ? { matchId: { startsWith: 'sm-' } }
+            ? { OR: [{ matchId: 'demo' }, { matchId: { startsWith: 'sm-' } }] }
             : { matchId: { not: { startsWith: 'sm-' } } }),
         },
         orderBy: { createdAt: 'asc' },

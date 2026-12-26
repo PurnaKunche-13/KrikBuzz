@@ -1,101 +1,69 @@
-# Krikbuzz Live — v0.19.0
+# Krikbuzz Live v0.20.0 — evaluator-focused release
 
-**Existing Render website** — Follow [START-HERE.md](START-HERE.md) for one Docker service. The split-service options below are alternatives.
+A mobile-first cricket match centre, built from the v0.19.0 player update. The original evaluator problem statement is the priority. See [the compliance report](docs/COMPLIANCE.md) for the exact verification boundary. **This is not a certified million-user or production-latency release.**
 
-Original cricket social networking platform based on the 42-feature master brief. This is a development source release.
+## Quick start (new, isolated local database)
 
-**v0.19.0:** Database-backed cricket tournament/season/team/player catalogue, historical squad memberships, six cricket management admin sections, published Dream XI events, validated submissions and redeemable practice-point awards. Includes 34 initial tournaments and an additive Prisma migration. See [Cricket management setup](docs/CRICKET-MANAGEMENT.md).
+Requires Docker Desktop or Docker Engine + Compose, and Node 22+ for tests. Start Docker, copy .env.example to .env (Windows: setup.bat), set a random 32+ character AUTH_JWT_SECRET. Optional: configure AUTH_ADMIN_EMAIL and AUTH_ADMIN_PASSWORD (12+ characters), AI_API_KEY, AI_API_URL, AI_MODEL and VAPID credentials. Run:
 
-**v0.18.3:** Responsive nested sidebar with fourteen directly accessible Community and Fan Zone features. Desktop fixed sidebar, tablets and phones use the same scrollable drawer. Includes v0.18.2 Render build recovery and source consistency checks. See [navigation guide](docs/SIDEBAR.md).
+```sh
+docker compose -f compose.evaluation.yaml up -d --build --wait
+```
 
-**v0.18.1:** Dedicated club, friend-room and global chat screens with real-time conversation updates, older message history and single-message composer. Separate Quiz questions and Dream XI squads admin sections, including the currently published question. See [chat and quiz update](docs/CHAT-QUIZ.md).
+Windows: `run-evaluation.bat`. Open http://localhost:8080. This stack provides **two API gateways, a separate simulator/AI/notification worker, PostgreSQL, Redis, a frontend and Nginx**. Direct API replica ports: 4001 and 4002 (loopback only). It uses an isolated test database, never your existing Supabase database. Keep the compose file's local-only DB password out of public deployments. Stop with `docker compose -f compose.evaluation.yaml down` (do not use -v unless you intentionally want to destroy this test DB).
 
-**v0.18.0:** Interactive polls, verified team-specific Dream XI squads, administrator-managed quizzes, paid 20-member fan clubs and immediate community publishing. See [community changes](docs/COMMUNITY-GAMES.md).
+For an existing Supabase database: `setup.bat` creates a configuration template; edit DATABASE_URL, AUTH_JWT_SECRET and provider credentials; run `run-app.bat` or `docker compose up -d --build --wait`. The existing migration history is preserved; the new migration adds a nullable settlement marker, indexes and an AI job table. Back up your database before deploying. Never use `prisma migrate reset` on existing data.
 
-**v0.17.0:** Delivery checkout for physical rewards, one atomic practice-point debit, estimated delivery date 10 calendar days after the order (India business timezone), a customer tracking timeline, and administrator shipment updates. Back up the database before applying the additive migration. Older order records remain intact; missing addresses and historical dates are not fabricated. See [reward delivery](docs/REWARD-DELIVERY.md).
+## Render single-service
 
-**v0.16.2:** One practice-point balance for predictions and product redemption. Real matches only in the public interface; the simulator is retained only in an explicitly configured test environment. Community submissions use provider-compatible moderation; unavailable moderation saves posts privately for administrator review. Includes an additive database migration. Back up the database before deployment. Practice points are free promotional rewards, not cash or wagers. The Sportmonks feed still cannot verify pre-delivery timing; the practice game is not a verified timed contest.
+See [START-HERE.md](START-HERE.md). Existing credentials and database must be preserved. The always-live simulated match appears independently of CRICKET_DATA_MODE. Set mode demo for the evaluator; real optionally exposes licensed Sportmonks fixtures without hiding demo. Local Redis in the single Docker container is suitable for one replica only. For multiple gateway replicas use shared Redis and a separate worker. Free tier can sleep/restart and cannot guarantee uninterrupted scores or latency.
 
-**Evaluator contract:** [docs/EVALUATION.md](docs/EVALUATION.md) contains exact routes, configuration, 50-client tests, status of requirements, and walkthrough explanations. The internal demo is enabled only in explicit demo mode.
+## Core contracts
 
-## v0.15.10 cricket feed recovery
+All endpoints use JSON. Protected requests require `Authorization: Bearer <token>`. Demo uses two-over innings, strictly ascending sequence numbers across cycles, no legal-ball increments for wides or no-balls.
 
-Fixture discovery and individual fixture polling now retry with supported essential relations when the provider rejects the expanded request. If discovery remains unavailable, authenticated provider responses for existing known fixtures can still refresh their scores; the status API explicitly identifies incomplete discovery. No local or cached score is declared fresh after a failed provider request. See [feed recovery](docs/PROVIDER-RECOVERY-V1510.md).
+| Method | Path | Body / response |
+|---|---|---|
+| GET | /api/health | status: ok (plus build metadata) |
+| GET | /api/clock | serverTime in epoch milliseconds, for test calibration |
+| POST | /api/auth/signup | email, password, name → token, user |
+| POST | /api/auth/login | email, password → token, user |
+| GET | /api/matches | Array including exact id demo |
+| GET | /api/matches/demo/balls?since=0 | balls array; all seq > cursor ordered |
+| GET | /api/matches/demo/predictions | current market and personal predictions |
+| POST | /api/matches/demo/predictions | innings, over, bucket |
+| GET | /api/matches/demo/leaderboard | ranked match points |
+| GET | /api/matches/demo/chat | recent match messages |
+| POST | /api/matches/demo/chat | text |
+| POST | /api/matches/demo/ask | question → answer, source |
+| GET | /api/matches/demo/innings-summary | highlights, source |
+| POST | /api/matches/demo/simulate | admin token only; force one demo delivery |
 
-## v0.15.9 responsive predictions and code formatting
+Example request: `{"innings":1,"over":2,"bucket":"6-10"}`. Overs are one-based; legacy over=0 aliases the first over. Market target comes from GET predictions. A prediction is immutable. Exact=10, adjacent=3, otherwise=0; match ranks use these points, not redeemable store points. During over 1 a pick for over 2 can be submitted. Before the first delivery of a target over, its persisted scheduled deadline is checked inside a locked transaction. A nonexistent over due to an early chase is voided.
 
-Live-match prediction pickers occupy the right-hand column on laptops and tablets (768px and up). On phones, they appear directly under the score, before the detailed scorecard. Both existing pickers remain available according to their original eligibility rules. Tablet navigation uses a horizontal strip to make room for both columns.
+Native WebSocket: `ws://localhost:8080/ws?matchId=demo&since=0`. Each ball has type=ball, seq, matchId, innings, outcome, score, runs, wickets, overs, runRate, createdAt. Keep the **last applied contiguous seq**, reconnect with it. The native hub joins the room before reading the database, buffers new events, replays ordered pages and drains the buffer; duplicate seqs are ignored. Non-ball messages include chat, leaderboard_updated, commentary and innings_summary. REST replay is a recovery path. Browser score cache contains public data only.
 
-Prettier is pinned in the development dependencies. Run `npm ci`, then `npm run format` to format source or `npm run format:check` to verify it. No database migration or provider configuration change is required by this layout update.
+## AI and safety
 
-## Deploy on Render
+Set AI_API_KEY, AI_API_URL (an OpenAI-compatible chat-completions endpoint such as Groq, OpenRouter, Gemini OpenAI compatibility) and AI_MODEL. Chat uses local obvious-abuse rejection then LLM moderation; missing/failed provider returns 503, abuse 422, rate limit 429. No unmoderated message is persisted. Q&A retrieves stored scorecards, uses AI for constrained intent classification and computes numbers in backend code. Unsupported/missing facts refused; deterministic fallback is explicitly labelled. Commentary and summary use model selection of verified factual lines, never unaudited free-form numeric output. Durable jobs are derived from persisted deliveries, leased, retried with backoff and deduplicated. Model availability/cost/throughput are external constraints. Real provider write corrections and verified real innings-end semantics depend on the provider.
 
-Start with [START-HERE.md](START-HERE.md). The default render.yaml creates one free Docker web service for a new deployment. Existing services should use the dashboard settings in the guide to retain their URL. The paid split architecture is opt-in via render-split.yaml and [the split deployment guide](docs/RENDER.md).
+## Tests
 
+```sh
+npm ci
+npm run build
+npm test
+npm run test:web
+npm run test:deployment
+npm run test:demo-ui
+npm run test:contract
+npm run test:combined
+npm run test:live -- http://localhost:8080
+npm run test:live -- http://localhost:4001 http://localhost:4002
+```
 
-## Quick start (Windows)
-1. Install Docker Desktop (Linux containers/WSL2) and start it.
-2. Extract the ZIP, open the krikbuzz-live directory and run **setup.bat**. It creates/opens .env; it preserves an existing .env.
-3. Follow [Supabase and Google setup](docs/SUPABASE-GOOGLE.md): create the Supabase project, enable Google OAuth, configure callback URLs, and set database URL, project URL, publishable key and authorized administrator email in .env.
-4. Set SPORTMONKS_API_TOKEN in .env or use configure-cricket.bat. The default is real data; no fake scores are generated when credentials are absent.
-5. Run **run-app.bat**. Docker builds the apps, starts Redis, applies Prisma migrations to Supabase PostgreSQL, starts the API and website and waits for health checks.
-6. Fan website: http://localhost:3000. Separate administrator dashboard: http://localhost:3000/admin. API health: http://localhost:4000/health.
-7. Sign in with Google. Configure the server admin allowlist with configure-admin.bat or .env. See [admin access and product management](docs/ADMIN-SETUP.md).
-8. Run stop-app.bat to stop only local services. Supabase data persists remotely.
+The contract test uses real HTTP and 50 native WS connections across two separate hubs with DB/broker doubles. The final two commands test real infrastructure (not doubles); they measure event creation to receipt and account for clock offset/uncertainty. Do not report them passed until executed on the intended environment. See [COMPLIANCE.md](docs/COMPLIANCE.md) for exact results, feature limitations and rollout checklist.
 
-For Linux/macOS use ./setup.sh and ./run-app.sh after configuring .env.
+## Previously added functionality
 
-## Included
-- Next.js frontend, NestJS REST API/Socket.IO, Prisma/Supabase PostgreSQL, Redis.
-- Live, upcoming and past real cricket fixtures and details; scorecards, provider status, event replay, commentary, lineup and result when the provider supplies them. 30 days before/after today by default, configurable (1–90 days), subject to API plan, page limit and availability.
-- Separate administrator route: add reward items, fixed integer points prices, stock, enable/disable, edit catalogue, manage redemption orders, user/community/prediction controls and audit.
-- Points-only reward store with transactional stock and point deduction and stored price at purchase. No cash purchases. Physical fulfillment remains manual.
-- The remaining 42 approved areas are retained with differing completion levels. See [feature tracker](docs/FEATURES.md).
-- Explicit simulator mode is retained for development only; real mode never substitutes simulation for unavailable data. Real-match practice predictions are available when a coherent delivery feed exists; the legacy timed next-ball market remains closed without trusted provider cutoff signals. See [Live match practice predictions](docs/LIVE-PRACTICE.md). Do not run demo mode against your live rewards database.
-- AI and push integrations require their separate credentials. Mobile WebView source is included, not verified native OAuth or store-ready binaries.
-
-## Prediction points and history
-See [Practice points and prediction history](docs/PRACTICE-POINTS.md). Live-match practice earnings and deductions now appear in the header, profile and Predictions section, with a zero floor.
-
-## Reward product photo uploads
-See [Reward photo upload](docs/REWARD-IMAGE-UPLOAD.md). New product images use 640 × 640 WebP stored through the existing database; no separate bucket or storage key is needed.
-
-## Troubleshooting
-- Check Docker is running and ports 3000/4000 are free.
-- Logs: docker compose logs --tail=100 api web redis
-- DB failure: use Supabase session pooler with correct password, private schema, SSL and reachable connection.
-- Login failure: ensure authorized origins, exact callback URL, enabled Google provider/test account and project publishable key. Rebuild after changing public variables.
-- No match data: verify the Sportmonks token, plan, sync status and coverage. Data is not fabricated.
-- Admin denial: check ADMIN_EMAILS on the server and restart. Do not share secrets.
-- See docs/SUPABASE-GOOGLE.md for upgrading existing data, docs/REAL-DATA.md for provider details, and docs/PRODUCTION.md for unverified scaling targets.
-
-## Development
-Node 22+, npm ci, npm run build. For a Dockerless launch supply environment variables to both processes (DATABASE_URL, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, ADMIN_EMAILS, REDIS_URL, SPORTMONKS_API_TOKEN and NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, NEXT_PUBLIC_API_URL). Run Prisma migrate deploy in apps/api, then npm run start -w @krikbuzz/api and npm run dev -w @krikbuzz/web. Root .env is read by Compose, not automatically loaded by each workspace.
-Unit test source is included; npm test. The smoke test needs a disposable demo database and an already signed-in fan token (SMOKE_FAN_TOKEN); do not use it with a production database. No live service or production scale tests are claimed. See docs/VALIDATION.md.
-
-One million concurrent users and sub-second delivery are engineering targets, not verified capabilities.
-
-## Scorecard improvements
-See [Full real-data scorecard](docs/SCORECARD.md). Existing users can copy their private .env to a fresh extracted directory and run run-app.bat to rebuild. Do not delete your Supabase database.
-
-## Mobile match centre
-Select a match to view Scorecard, Overs, Commentary, Partnerships, Squads or Replay. Mobile bottom navigation exposes the existing community, rewards, schedule and more sections. See docs/SCORECARD.md for coverage limitations.
-
-## Authentication responsiveness
-See docs/AUTH-PERFORMANCE.md. Existing credentials and database require no migration. Production builds are required to benefit from Next.js route prefetching.
-
-## Faster live score delivery
-- Read [v0.15.8 live latency and Render settings](docs/LIVE-LATENCY-V158.md). Change SPORTMONKS_POLL_MS=10000 to 2500 in the existing Render Environment and local .env. Confirm the provider allocation. The active interval is quota-aware; a fallback feed rotates individual live fixtures between discovery scans.
-
-## v0.9: both-team scoreboard and admin control centre
-Live and schedule views show both teams, available innings/overs and provider result/status in a responsive two-column layout. Team logos are provider supplied; initials appear if missing. The separate admin route includes Products, Orders, Platform updates and Management. The new migration preserves existing products and redemption history. Stop the old app, back up the database, copy your existing private .env to the new release and run run-app.bat, then configure-admin.bat if required. See docs/ADMIN-SETUP.md.
-
-## v0.10 live delivery
-See [score delivery, push configuration and measurement](docs/DELIVERY.md). Live scores now reach the match list as well as the selected game. Recent delivery chips and commentary can arrive before database replay. Default provider polling remains 2.5 seconds. A guaranteed one-second service has not been demonstrated.
-
-## v0.11 score speed
-The first request now fetches fixture summaries. Detailed live requests run separately when scores change. See docs/SPEED.md. Windows owners can use configure-live-speed.bat with the actual plan limits before run-app.bat. No new database migration is required for this upgrade from v0.10.
-
-**Preview status:** Read [prediction upgrade limitations](docs/PREDICTIONS-V15.md) before deploying.
-
-See [v0.18.2 Render build recovery](docs/V0.18.2-RENDER-BUILD-FIX.md) for the source-mixing issue.
+Legacy store, social, club, quiz, Dream XI, Google login and admin source remain, but the evaluator demo uses a single mandatory over-prediction interface. Optional demo simulation fixtures are disabled by default; set KB_EXTRA_SIMULATORS=true only if needed. Legacy next-ball/store-credit predictions are rejected for demo, whose leaderboard is separate. Historical documentation is in docs/README-v0.19.0.md and docs/START-HERE-v0.19.0.md; use this README for current deployment guidance.

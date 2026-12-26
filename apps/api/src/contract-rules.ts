@@ -32,6 +32,15 @@ export function nextOver(s: Score) {
     open: balls % 6 === 0 && deliveries === 0,
   };
 }
+// Fans may enter the following over during the preceding over. The settled
+// state and the match row lock, not a delayed feed or client timer, close it.
+export function predictionMarket(s: Score) {
+  const next = nextOver(s);
+  if (next.open) return { ...next, startsNextDelivery: true };
+  if (next.over < MAX_BALLS / 6)
+    return { ...next, over: next.over + 1, open: true, startsNextDelivery: false };
+  return { ...next, startsNextDelivery: false };
+}
 export function wireBall(event: any) {
   const s = event.score as Score;
   return {
@@ -44,5 +53,14 @@ export function wireBall(event: any) {
     overs: Math.floor(s.legalBalls / 6) + '.' + (s.legalBalls % 6),
     runRate: s.legalBalls ? Number(((s.runs * 6) / s.legalBalls).toFixed(2)) : 0,
     commentary: s.commentary ?? null,
+    target: s.target,
+    requiredRunRate:
+      s.target != null && s.source !== 'sportmonks' && s.legalBalls < MAX_BALLS
+        ? Number(
+            ((Math.max(0, s.target - s.runs) * 6) / (MAX_BALLS - s.legalBalls)).toFixed(
+              2,
+            ),
+          )
+        : null,
   };
 }

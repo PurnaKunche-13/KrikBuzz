@@ -1,0 +1,14 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> @krikbuzz/api@0.20.0 build
+> node ../../tests/source-consistency.cjs && prisma generate --schema=prisma/schema.prisma && tsc
+
+Source consistency passed: legacy and cricket catalogue models, additive migration, 34 tournament seeds and workspace versions
+Prisma schema loaded from prisma/schema.prisma
+
+✔ Generated Prisma Client (v6.19.3) to ./../../node_modules/@prisma/client in 555ms
+
+Start by importing your Prisma Client (See: https://pris.ly/d/importing-client)
+
+Tip: Want to turn off tips and other hints? https://pris.ly/tip-4-nohints
+

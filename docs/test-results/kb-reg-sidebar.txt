@@ -1,0 +1,6 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> krikbuzz-live@0.20.0 test:sidebar
+> node --import tsx tests/navigation-render.cjs
+
+Sidebar render checks passed: 14 direct features, current selection, collapse, drawer, admin link and feature screens

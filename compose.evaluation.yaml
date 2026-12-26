@@ -1,0 +1,106 @@
+# Fresh local evaluation cluster: do not point this at production data.
+x-api: &api
+  build:
+    context: .
+    target: api
+  restart: unless-stopped
+  environment: &api-env
+    DATABASE_URL: postgresql://eval:local-evaluation-only@postgres:5432/krikbuzz?connection_limit=8
+    REDIS_URL: redis://redis:6379
+    CRICKET_DATA_MODE: demo
+    KB_TRUST_PROXY: "true"
+    AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Set a 32+ character secret in .env}
+    AUTH_ADMIN_EMAIL: ${AUTH_ADMIN_EMAIL:-}
+    AUTH_ADMIN_PASSWORD: ${AUTH_ADMIN_PASSWORD:-}
+    WEB_ORIGINS: http://localhost:8080
+    AI_API_KEY: ${AI_API_KEY:-}
+    AI_API_URL: ${AI_API_URL:-https://api.openai.com/v1/chat/completions}
+    AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+    VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+    VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+    VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@example.com}
+    PORT: 4000
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+  healthcheck:
+    test: ["CMD","node","-e","fetch('http://localhost:4000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+  command: ["node","dist/main.js"]
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: eval
+      POSTGRES_PASSWORD: local-evaluation-only
+      POSTGRES_DB: krikbuzz
+    volumes: [evaluation_db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U eval -d krikbuzz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server","--appendonly","yes"]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  migrate:
+    build:
+      context: .
+      target: api
+    environment:
+      DATABASE_URL: postgresql://eval:local-evaluation-only@postgres:5432/krikbuzz
+    command: ["../../node_modules/.bin/prisma","migrate","deploy"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api1:
+    <<: *api
+    environment:
+      <<: *api-env
+      KB_ROLE: api
+    ports: ["127.0.0.1:4001:4000"]
+  api2:
+    <<: *api
+    environment:
+      <<: *api-env
+      KB_ROLE: api
+    ports: ["127.0.0.1:4002:4000"]
+  worker:
+    <<: *api
+    environment:
+      <<: *api-env
+      KB_ROLE: worker
+    healthcheck:
+      disable: true
+    # Worker owns the renewable Redis lease; database row locks also protect delivery sequence.
+  web:
+    build:
+      context: .
+      target: web
+    environment:
+      KB_SINGLE_SITE: "true"
+      PORT: 3000
+  gateway:
+    image: nginx:1.27-alpine
+    ports: ["127.0.0.1:8080:80"]
+    volumes: ["./infra/evaluation-nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on:
+      api1:
+        condition: service_healthy
+      api2:
+        condition: service_healthy
+      web:
+        condition: service_started
+volumes:
+  evaluation_db:

@@ -1,0 +1,30 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> @krikbuzz/web@0.20.0 build
+> next build
+
+   ▲ Next.js 15.5.31
+
+   Creating an optimized production build ...
+ ✓ Compiled successfully in 11.6s
+   Linting and checking validity of types ...
+   Collecting page data ...
+   Generating static pages (0/2) ...
+ ✓ Generating static pages (2/2)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                                 Size  First Load JS
+┌ ƒ /                                    18.9 kB         232 kB
+├ ƒ /_not-found                            985 B         104 kB
+├ ƒ /admin                               14.4 kB         227 kB
+├ ƒ /auth/callback                       1.69 kB         171 kB
+└ ƒ /kb-api/[...path]                      121 B         103 kB
++ First Load JS shared by all             103 kB
+  ├ chunks/18-82ef1e77762519df.js        46.6 kB
+  ├ chunks/87c73c54-24122e7b92478d00.js  54.2 kB
+  └ other shared chunks (total)           1.9 kB
+
+
+ƒ  (Dynamic)  server-rendered on demand
+

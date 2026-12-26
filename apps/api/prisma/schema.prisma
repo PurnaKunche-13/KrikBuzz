@@ -169,8 +169,10 @@ model EventOutbox {
   payload Json
   publishedAt DateTime?
   notifiedAt DateTime?
+  settledAt DateTime?
   createdAt DateTime @default(now())
   @@index([publishedAt, createdAt])
+  @@index([settledAt, createdAt])
 }
 model FanReminder {
   id String @id @default(cuid())
@@ -492,4 +494,18 @@ model DreamEntry {
   @@unique([eventId, userId])
   @@index([userId, createdAt])
   @@index([eventId, createdAt])
+}
+
+model ContractAIJob {
+  eventId String @id
+  matchId String
+  sequence Int
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  leaseUntil DateTime?
+  completedAt DateTime?
+  summary Json?
+  createdAt DateTime @default(now())
+  @@index([completedAt, nextAttemptAt])
+  @@index([matchId, sequence])
 }

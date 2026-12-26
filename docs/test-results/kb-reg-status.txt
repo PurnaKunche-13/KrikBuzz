@@ -1,0 +1,8 @@
+test:cricket-ui=0
+test:delivery-ui=0
+test:community-http=0
+test:sidebar=0
+test:cricket-http=0
+test:community-ui=0
+test:practice-http=0
+test:reward-image-http=0

@@ -1,0 +1,2 @@
+# Actual local results
+These logs are from local commands in this workspace. Unit tests and HTTP integration tests use test doubles where noted. The 50-client benchmark establishes only local measured behavior, not cloud capacity. Existing cached dependencies were reused from a prior workspace install; Prisma Client was regenerated against the current schema. The Docker engine and real PostgreSQL and Redis binaries were absent. The external-provider/browser/production tests are not run. See ../COMPLIANCE.md.

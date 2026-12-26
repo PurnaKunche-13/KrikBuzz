@@ -4197,3 +4197,22 @@ main > .panel + .column {
 .cricket-photo img {
   object-fit: cover;
 }
+
+.demo-centre {display:grid; gap:14px; min-width:0; grid-template-columns:minmax(0,1fr);}
+.demo-centre .panel {min-width:0; overflow-wrap:anywhere;}
+.demo-score {font-size:clamp(1.5rem,4vw,2.4rem);line-height:1.2;margin:12px 0;color:var(--accent,#b9f542);}
+.demo-score small {font-size:.55em;}
+.demo-picks {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+.demo-picks button {min-width:0;white-space:normal;padding:12px 5px;}
+.demo-picks small {display:block;font-size:.7rem;margin-top:6px;}
+.demo-centre form {display:grid;gap:8px;}
+.demo-centre form input {width:100%;}
+@media(min-width:1000px){.demo-centre{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}.demo-centre .panel:first-child{grid-column:1/-1}}
+@media(prefers-reduced-motion:reduce){.demo-centre *{animation:none!important;transition:none!important}}
+
+.demo-skeleton{display:grid;gap:12px;margin:14px 0;}
+.demo-skeleton span{height:18px;border-radius:8px;background:linear-gradient(90deg,#25302a 25%,#354638 50%,#25302a 75%);background-size:200% 100%;animation:demo-pulse 1.4s linear infinite;}
+.demo-skeleton span:first-child{width:70%;height:36px;}
+.demo-skeleton span:last-child{width:55%;}
+@keyframes demo-pulse{to{background-position:-200% 0;}}
+@media(prefers-reduced-motion:reduce){.demo-skeleton span{animation:none;}}

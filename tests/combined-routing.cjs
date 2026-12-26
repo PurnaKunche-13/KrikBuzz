@@ -30,7 +30,7 @@ Module({ controllers: [TestHealth] })(TestModule);
   const score = initialScore('demo', 'A', 'B');
   score.sequence = 1;
   const hub = new NativeHub({
-    match: { findUnique: async () => ({ sequence: 1 }) },
+    match: { findFirst: async () => ({ sequence: 1 }) },
     ballEvent: {
       findMany: async ({ where }) =>
         where.sequence.gt === 0
@@ -52,7 +52,7 @@ Module({ controllers: [TestHealth] })(TestModule);
       assert.equal(r.status, 200, path);
       const html = await r.text();
       assert.ok(html.includes('data-api="/api"'), path);
-      assert.ok(html.includes('data-release="0.18.3"'), path);
+      assert.ok(html.includes('data-release="0.20.0"'), path);
     }
     for (const path of ['/api/health', '/health']) {
       const r = await fetch(origin + path);

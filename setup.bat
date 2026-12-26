@@ -15,7 +15,7 @@ docker compose version >nul 2>&1
 if errorlevel 1 goto fail
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0infra\init-env.ps1"
 if errorlevel 1 goto fail
-echo Setup template created. Configure Supabase and Google OAuth as described in docs\SUPABASE-GOOGLE.md.
+echo Setup template created. Configure DATABASE_URL and optional AI and Google OAuth credentials; see README.md.
 echo Edit .env then run run-app.bat.
 notepad .env
 exit /b 0

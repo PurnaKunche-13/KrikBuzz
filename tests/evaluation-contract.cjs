@@ -18,8 +18,24 @@ const { bucketPoints } = require('../apps/api/dist/contract-rules');
 process.env.AUTH_JWT_SECRET = 'integration-only-' + randomUUID() + randomUUID();
 process.env.AUTH_ADMIN_EMAIL = 'admin@example.test';
 process.env.AUTH_ADMIN_PASSWORD = 'test-password-strong';
-process.env.CRICKET_DATA_MODE = 'demo';
+process.env.CRICKET_DATA_MODE = 'real';
 delete process.env.AI_API_KEY;
+const originalFetch = globalThis.fetch;
+globalThis.fetch = async (url, options) => {
+  if (String(url) === 'https://mock-ai.invalid/chat') {
+    const body = JSON.parse(options.body);
+    const user = body.messages[1].content;
+    const result = body.messages[0].content.includes('Moderate fan chat')
+      ? user.includes('disguised insult')
+        ? 'BLOCK'
+        : 'ALLOW'
+      : 'unknown';
+    return new Response(JSON.stringify({ choices: [{ message: { content: result } }] }), {
+      status: 200,
+    });
+  }
+  return originalFetch(url, options);
+};
 const m = {
   id: 'demo',
   source: 'demo',
@@ -57,6 +73,8 @@ const eq = (row, where) =>
     }
     return row[k] === v;
   });
+let pauseReplay = null;
+let signalReplay = null;
 const db = {
   $queryRaw: async () => [],
   match: {
@@ -85,8 +103,14 @@ const db = {
   },
   ballEvent: {
     create: async ({ data }) => dataOf(balls, data),
-    findMany: async ({ where, take }) =>
-      clone(balls.filter((b) => eq(b, where)).slice(0, take)),
+    findMany: async ({ where, take }) => {
+      const rows = clone(balls.filter((b) => eq(b, where)).slice(0, take));
+      if (pauseReplay && where.sequence?.gt === 2) {
+        signalReplay?.();
+        await pauseReplay;
+      }
+      return rows;
+    },
     findFirst: async () => null,
   },
   prediction: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
@@ -129,8 +153,10 @@ const db = {
   },
   audit: { create: async ({ data }) => dataOf(audits, data) },
   eventOutbox: {
-    create: async ({ data }) => dataOf(outbox, { publishedAt: null, ...data }),
-    findMany: async () => clone(outbox.filter((x) => !x.publishedAt)),
+    create: async ({ data }) =>
+      dataOf(outbox, { publishedAt: null, settledAt: null, ...data }),
+    findMany: async ({ where }) =>
+      clone(outbox.filter((x) => ('settledAt' in where ? !x.settledAt : !x.publishedAt))),
     update: async ({ where, data }) =>
       Object.assign(
         outbox.find((x) => x.id === where.id),
@@ -145,18 +171,34 @@ db.$transaction = (fn) => {
   return next;
 };
 const hub = new NativeHub(db);
+const hub2 = new NativeHub(db);
+const secondServer = require('node:http').createServer();
 const service = Object.create(LiveService.prototype);
 Object.assign(service, {
   db,
   native: hub,
   gateway: { broadcast: () => {} },
-  pub: { publish: async (_channel, message) => hub.broadcast(JSON.parse(message)) },
+  pub: {
+    publish: async (channel, message) => {
+      const p = JSON.parse(message);
+      if (channel.endsWith(':contract')) {
+        hub.message(p.matchId, p.message);
+        hub2.message(p.matchId, p.message);
+      } else {
+        hub.broadcast(p);
+        hub2.broadcast(p);
+      }
+    },
+  },
   log: console,
   running: false,
 });
 const live = {
   deliverDemo: service.deliverDemo.bind(service),
-  publishMatch: async (id, p) => hub.message(id, p),
+  publishMatch: async (id, p) => {
+    hub.message(id, p);
+    hub2.message(id, p);
+  },
 };
 class TestHealth {
   health() {
@@ -191,6 +233,9 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
     await app.init();
     hub.attach(app.getHttpServer());
     await app.listen(0, '127.0.0.1');
+    hub2.attach(secondServer);
+    await new Promise((r) => secondServer.listen(0, '127.0.0.1', r));
+    const secondOrigin = 'ws://127.0.0.1:' + secondServer.address().port;
     const origin = await app.getUrl(),
       socketOrigin = origin.replace(/^http/, 'ws');
     const call = async (path, body, token) => {
@@ -247,10 +292,38 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.equal((await call('/matches/demo/simulate', {})).status, 401);
     assert.equal((await ok('/health')).status, 'ok');
     assert.ok((await ok('/matches')).some((x) => x.id === 'demo'));
-    await ok(
-      '/matches/demo/predictions',
-      { innings: 1, over: 1, bucket: '0-5' },
-      fan.token,
+    const concurrent = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        call(
+          '/matches/demo/predictions',
+          { innings: 1, over: 1, bucket: '0-5' },
+          fan.token,
+        ),
+      ),
+    );
+    assert.equal(concurrent.filter((x) => x.status === 201).length, 1);
+    assert.equal(concurrent.filter((x) => x.status === 409).length, 3);
+    assert.equal((await call('/matches/demo/simulate', {}, 'invalid')).status, 401);
+    const payload = Buffer.from(JSON.stringify({ sub: fan.user.id, exp: 1 })).toString(
+      'base64url',
+    );
+    const expired =
+      'kb1.' +
+      payload +
+      '.' +
+      require('node:crypto')
+        .createHmac('sha256', process.env.AUTH_JWT_SECRET)
+        .update(payload)
+        .digest('base64url');
+    assert.equal(
+      (
+        await call(
+          '/matches/demo/predictions',
+          { innings: 1, over: 1, bucket: '0-5' },
+          expired,
+        )
+      ).status,
+      401,
     );
     await ok(
       '/matches/demo/predictions',
@@ -267,9 +340,9 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
       ).status,
       409,
     );
-    function client(since = 0) {
+    function client(since = 0, endpoint = socketOrigin) {
       return new Promise((resolve, reject) => {
-        const ws = new WebSocket(socketOrigin + '/ws?matchId=demo&since=' + since);
+        const ws = new WebSocket(endpoint + '/ws?matchId=demo&since=' + since);
         const state = { ws, balls: [], chat: [] };
         clients.push(ws);
         ws.on('message', (raw) => {
@@ -281,7 +354,12 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
         ws.once('error', reject);
       });
     }
-    const peers = await Promise.all(Array.from({ length: 50 }, () => client()));
+    const peers = await Promise.all(
+      Array.from({ length: 50 }, (_, i) =>
+        client(0, i % 2 ? secondOrigin : socketOrigin),
+      ),
+    );
+    const extra = await client();
     await delay(60);
     const waitUntil = async (fn, timeout = 2500) => {
       const end = Date.now() + timeout;
@@ -291,12 +369,12 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
       }
     };
     const random = Math.random;
-    let maxMs = 0;
+    const latencies = [];
     async function delivery(value, active = peers) {
       Math.random = () => value;
       try {
         const r = await ok('/matches/demo/simulate', {}, admin.token);
-        const start = Date.now();
+        const start = Date.parse(r.ball.createdAt);
         await service.tick();
         await waitUntil(
           () => active.every((p) => p.balls.some((b) => b.seq === r.seq)),
@@ -304,9 +382,13 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
         );
         for (const p of active) {
           const b = p.balls.find((b) => b.seq === r.seq);
-          maxMs = Math.max(maxMs, b.received - start);
+          latencies.push(b.received - start);
+          assert.ok(b.received - start < 1000);
+          assert.equal(p.balls.filter((x) => x.seq === r.seq).length, 1);
+          assert.ok(p.balls.every((x, i) => i === 0 || x.seq === p.balls[i - 1].seq + 1));
           assert.equal(b.seq, r.seq);
         }
+        await service.settlePending();
         return r;
       } finally {
         Math.random = random;
@@ -325,14 +407,19 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
       ).status,
       409,
     );
-    const dropped = peers.pop();
-    dropped.ws.close();
+    await waitUntil(() => extra.balls.some((b) => b.seq === 1));
+    extra.ws.close();
     for (let i = 0; i < 6; i++) await delivery(0.01, peers);
     assert.deepEqual(
       picks.map((p) => p.points),
       [10, 3],
     );
     assert.equal(m.score.legalBalls, 6);
+    await service.settlePending();
+    assert.deepEqual(
+      picks.map((p) => p.points),
+      [10, 3],
+    );
     const ranking = await ok('/matches/demo/leaderboard');
     assert.deepEqual(
       ranking.map((r) => r.points),
@@ -350,8 +437,14 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
       [2, 3, 4, 5, 6, 7],
     );
     // Force a live delivery during initial replay. It must follow the historical balls.
+    let releaseReplay;
+    pauseReplay = new Promise((r) => (releaseReplay = r));
+    const started = new Promise((r) => (signalReplay = r));
     const replay = client(2);
+    await started;
     await delivery(0.6, peers);
+    releaseReplay();
+    pauseReplay = null;
     const joining = await replay;
     await waitUntil(() => joining.balls.length === 6);
     assert.deepEqual(
@@ -362,8 +455,23 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
       (await call('/matches/demo/chat', { text: 'kill yourself' }, fan.token)).status,
       422,
     );
-    for (let i = 0; i < 5; i++)
-      await ok('/matches/demo/chat', { text: 'Great game ' + i }, fan.token);
+    assert.equal(
+      (await call('/matches/demo/chat', { text: 'Good game' }, fan.token)).status,
+      503,
+    );
+    process.env.AI_API_KEY = 'test-only';
+    process.env.AI_API_URL = 'https://mock-ai.invalid/chat';
+    assert.equal(
+      (await call('/matches/demo/chat', { text: 'disguised insult' }, fan.token)).status,
+      422,
+    );
+    const parallel = await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        call('/matches/demo/chat', { text: 'Great game ' + i }, fan.token),
+      ),
+    );
+    assert.equal(parallel.filter((x) => x.status === 201).length, 5);
+    assert.equal(parallel.filter((x) => x.status === 429).length, 1);
     assert.equal(
       (await call('/matches/demo/chat', { text: 'Sixth message' }, fan.token)).status,
       429,
@@ -398,12 +506,31 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
       'PASS exact HTTP contract, email credentials, admin denial, over locking (including wides), 10/3 settlement, chat rate limit and moderation, grounded Q&A.',
     );
     console.log(
-      'PASS 50 actual WebSocket clients; ordered fan-out, REST and reconnect replay; max local publish-to-client ' +
-        maxMs +
-        'ms (DB and Redis doubles).',
+      'PASS 50 actual WebSocket clients across two hubs; ordered fan-out, REST and reconnect replay (DB and Redis doubles).',
+    );
+    latencies.sort((a, b) => a - b);
+    const q = (n) => latencies[Math.ceil(latencies.length * n) - 1];
+    console.log(
+      JSON.stringify(
+        {
+          environment: 'local DB/broker doubles, same host clock',
+          samples: latencies.length,
+          p50: q(0.5),
+          p95: q(0.95),
+          p99: q(0.99),
+          max: q(1),
+          missing: 0,
+          duplicates: 0,
+          delayed: latencies.filter((x) => x >= 1000).length,
+        },
+        null,
+        2,
+      ),
     );
   } finally {
     for (const ws of clients) ws.terminate();
+    hub2.onModuleDestroy();
+    secondServer.close();
     await app.close();
   }
 })().then(

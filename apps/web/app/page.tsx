@@ -20,6 +20,7 @@ import { BoundaryTotals, MatchReport } from './match-centre';
 import { mergeFast, mergePersisted, detailsBehind } from './live-score-state';
 import { API, configError, request } from './http';
 import { EmailLogin } from './email-login';
+import { DemoCentre } from './demo-centre';
 import { ContractCentre } from './contract-centre';
 import { MatchSummary } from './match-summary';
 import { io } from 'socket.io-client';
@@ -65,7 +66,7 @@ export default function Home() {
   const [navigationVisit, setNavigationVisit] = useState(0);
   const { page, section } = destination;
   const [matches, setMatches] = useState<MatchView[]>([]),
-    [id, setId] = useState(''),
+    [id, setId] = useState('demo'),
     [match, setMatch] = useState<MatchView | null>(null),
     [events, setEvents] = useState<BallEvent[]>([]),
     [connected, setConnected] = useState(false),
@@ -277,9 +278,11 @@ export default function Home() {
         if (cached) {
           const rows: MatchView[] = JSON.parse(cached);
           if (Array.isArray(rows)) {
-            const realRows = rows.filter((m) => m.source === 'sportmonks');
+            const realRows = rows.filter(
+              (m) => m.source === 'sportmonks' || m.id === 'demo',
+            );
             setMatches(realRows);
-            setId(realRows[0]?.id || '');
+            setId(realRows.find((m) => m.id === 'demo')?.id || realRows[0]?.id || '');
           }
         }
       } catch {}
@@ -307,10 +310,16 @@ export default function Home() {
           if (!active) return;
           setFixtureError('');
           const sorted = rows
-            .filter((m) => m.source === 'sportmonks')
+            .filter((m) => m.source === 'sportmonks' || m.id === 'demo')
             .sort((a, b) => {
               const rank = (m: MatchView) =>
-                m.score.status === 'LIVE' ? 0 : m.score.status === 'UPCOMING' ? 1 : 2;
+                m.id === 'demo'
+                  ? -1
+                  : m.score.status === 'LIVE'
+                    ? 0
+                    : m.score.status === 'UPCOMING'
+                      ? 1
+                      : 2;
               return (
                 rank(a) - rank(b) ||
                 (Date.parse(a.startsAt || '') || 0) - (Date.parse(b.startsAt || '') || 0)
@@ -349,7 +358,7 @@ export default function Home() {
     };
   }, [attempt]);
   useEffect(() => {
-    if (!API) return;
+    if (!API || id === 'demo') return;
     setDetailIssue('');
     let active = true,
       loading = false,
@@ -710,7 +719,14 @@ export default function Home() {
   }, [loadPage]);
   function go(p: AppPage, feature?: string) {
     setMoreOpen(false);
-    setDestination(destinationFor(p, feature));
+    if (id === 'demo' && (p === 'Predictions' || p === 'Leaderboard')) {
+      setDestination(destinationFor('Live matches'));
+      const target = p === 'Predictions' ? 'demo-predictions' : 'demo-leaderboard';
+      setTimeout(
+        () => document.getElementById(target)?.scrollIntoView({ block: 'start' }),
+        100,
+      );
+    } else setDestination(destinationFor(p, feature));
     setNavigationVisit((visit) => visit + 1);
     setNotice('');
     setError('');
@@ -795,23 +811,25 @@ export default function Home() {
               }
             >
               <i />
-              {feedError || fixtureError
-                ? 'API unavailable'
-                : offline
-                  ? 'Offline cache'
-                  : provider?.mode !== 'real'
-                    ? 'Real feed unavailable'
-                    : socketError
-                      ? 'Reconnecting'
-                      : provider?.health === 'connected'
-                        ? connected
-                          ? 'Feed connected'
-                          : 'Connecting socket'
-                        : provider?.health === 'unconfigured'
-                          ? 'API key needed'
-                          : provider?.health === 'degraded'
-                            ? 'Feed unavailable'
-                            : 'Connecting feed'}
+              {id === 'demo'
+                ? 'Demo match'
+                : feedError || fixtureError
+                  ? 'API unavailable'
+                  : offline
+                    ? 'Offline cache'
+                    : provider?.mode !== 'real'
+                      ? 'Real feed unavailable'
+                      : socketError
+                        ? 'Reconnecting'
+                        : provider?.health === 'connected'
+                          ? connected
+                            ? 'Feed connected'
+                            : 'Connecting socket'
+                          : provider?.health === 'unconfigured'
+                            ? 'API key needed'
+                            : provider?.health === 'degraded'
+                              ? 'Feed unavailable'
+                              : 'Connecting feed'}
             </span>
             {user ? (
               <button className="account" onClick={() => go('Profile')}>
@@ -829,7 +847,7 @@ export default function Home() {
             )}
           </div>
         </header>
-        {warning && (
+        {warning && id !== 'demo' && (
           <section role="alert" className="error">
             <span>{warning}</span>
             <button
@@ -868,32 +886,36 @@ export default function Home() {
           <>
             <div className="intro">
               <div>
-                <p className="eyebrow">REAL CRICKET</p>
+                <p className="eyebrow">CRICKET MATCH CENTRE</p>
                 <h2>Every ball. Every moment.</h2>
                 <p>
-                  {provider?.mode === 'demo'
-                    ? 'Real cricket feed is not configured.'
-                    : feedError || fixtureError
-                      ? 'Unable to load current cricket data. Check the connection message above.'
-                      : provider?.health === 'unconfigured'
-                        ? 'Set SPORTMONKS_API_TOKEN in the server .env to connect real cricket data.'
-                        : provider?.health === 'degraded'
-                          ? 'Cricket provider unavailable. Any shown scores are previously fetched data.'
-                          : provider?.lastSuccess
-                            ? (provider.liveSource === 'fixtures-fallback'
-                                ? provider.discoveryError
-                                  ? 'Known fixtures only · '
-                                  : 'Sportmonks fixtures fallback · '
-                                : 'Data supplied by Sportmonks · ') +
-                              (provider.liveCount === 0
-                                ? 'No live matches reported · '
-                                : '') +
-                              'Last feed sync ' +
-                              new Date(provider.lastSuccess).toLocaleTimeString()
-                            : 'Waiting for the first cricket data sync.'}
+                  {id === 'demo'
+                    ? 'An always-live simulated match, with a new delivery approximately every three seconds.'
+                    : provider?.mode === 'demo'
+                      ? 'Real cricket feed is not configured.'
+                      : feedError || fixtureError
+                        ? 'Unable to load current cricket data. Check the connection message above.'
+                        : provider?.health === 'unconfigured'
+                          ? 'Set SPORTMONKS_API_TOKEN in the server .env to connect real cricket data.'
+                          : provider?.health === 'degraded'
+                            ? 'Cricket provider unavailable. Any shown scores are previously fetched data.'
+                            : provider?.lastSuccess
+                              ? (provider.liveSource === 'fixtures-fallback'
+                                  ? provider.discoveryError
+                                    ? 'Known fixtures only · '
+                                    : 'Sportmonks fixtures fallback · '
+                                  : 'Data supplied by Sportmonks · ') +
+                                (provider.liveCount === 0
+                                  ? 'No live matches reported · '
+                                  : '') +
+                                'Last feed sync ' +
+                                new Date(provider.lastSuccess).toLocaleTimeString()
+                              : 'Waiting for the first cricket data sync.'}
                 </p>
               </div>
-              <span className="simtag">SPORTMONKS</span>
+              <span className="simtag">
+                {id === 'demo' ? 'SIMULATION' : 'SPORTMONKS'}
+              </span>
             </div>
             <div className="match-strip">
               {(matches.length ? matches : match ? [match] : []).map((m) => (
@@ -917,300 +939,318 @@ export default function Home() {
                 </button>
               ))}
             </div>
-            <div className="live-match-layout">
-              <section className="score panel live-match-score">
-                <div className="section-head">
-                  <div>
-                    <p className="eyebrow">{match?.name || 'Cricket data'}</p>
-                    <h2>
-                      {match?.teamA || 'Awaiting match'} <span className="muted">vs</span>{' '}
-                      {match?.teamB || '…'}
-                    </h2>
-                  </div>
-                  <span className="livebadge">
-                    <i />
-                    {match?.providerState || score?.status || 'Waiting'}
-                  </span>
-                </div>
-                {match?.source === 'sportmonks' && (
-                  <details className="feed-timing">
-                    <summary>
-                      {connected
-                        ? deliveryTransport === 'polling'
-                          ? 'HTTP polling'
-                          : 'WebSocket'
-                        : 'Reconnecting'}{' '}
-                      ·{' '}
-                      {provider?.pushMatches?.includes(id)
-                        ? 'Push configured'
-                        : 'Polling'}{' '}
-                      ·{' '}
-                      {match.lastSyncedAt
-                        ? 'Snapshot ' + new Date(match.lastSyncedAt).toLocaleTimeString()
-                        : 'Waiting for score'}
-                    </summary>
-                    <p>
-                      Server → browser {pushMs === null ? '—' : pushMs + ' ms'} · excludes
-                      provider publication time, polling wait and screen rendering.{' '}
-                      {provider?.pushMatches?.includes(id)
-                        ? ''
-                        : 'Poll ' +
-                          (provider?.pollMs ?? '—') +
-                          ' ms' +
-                          (provider?.fallbackLane === 'fixture'
-                            ? ' · Direct fixture refresh'
-                            : '') +
-                          (provider?.perFixturePollMs &&
-                          provider?.perFixturePollMs !== provider?.pollMs
-                            ? ' · Per fixture ~' + provider.perFixturePollMs + ' ms'
-                            : '') +
-                          ' · Last API fetch ' +
-                          (provider?.providerFetchMs ?? '—') +
-                          ' ms · Requests this hour ' +
-                          (provider?.callsLastHour ?? '—') +
-                          '/' +
-                          (provider?.hourlyBudget ?? '—') +
-                          '. ' +
-                          (provider?.detailError || '') +
-                          (provider?.deliveryError ? ' · ' + provider.deliveryError : '')}
-                    </p>
-                  </details>
-                )}
-                {detailsBehind(score) && (
-                  <p className="muted tiny">
-                    Detailed scorecard and boundary totals are catching up; the headline
-                    is newer.
-                  </p>
-                )}
-                {match && <MatchSummary match={match} />}
-                <div className="match-meta">
-                  {score?.venue && <span>{score.venue}</span>}
-                  {score?.toss && <span>{score.toss}</span>}
-                </div>
-                {score && score.scoreAvailable !== false ? (
-                  <>
-                    <div className="stats">
-                      <div>
-                        <small>
-                          {score.batting
-                            ? 'RUN RATE · ' +
-                              score.batting
-                                .split(' ')
-                                .map((w) => w[0])
-                                .slice(0, 3)
-                                .join('')
-                            : 'RUN RATE'}
-                        </small>
-                        <strong>
-                          {score.legalBalls
-                            ? ((score.runs * 6) / score.legalBalls).toFixed(2)
-                            : '0.00'}
-                        </strong>
-                      </div>
-                      <div>
-                        <small>EXTRAS</small>
-                        <strong>
-                          {score.extrasAvailable === false ? '—' : score.extras}
-                        </strong>
-                      </div>
-                      <div>
-                        <small>WICKETS</small>
-                        <strong>{score.wickets}</strong>
-                      </div>
+            {id === 'demo' ? (
+              <DemoCentre
+                token={user ? token : ''}
+                userId={user?.id}
+                onSignIn={() => go('Profile')}
+              />
+            ) : (
+              <div className="live-match-layout">
+                <section className="score panel live-match-score">
+                  <div className="section-head">
+                    <div>
+                      <p className="eyebrow">{match?.name || 'Cricket data'}</p>
+                      <h2>
+                        {match?.teamA || 'Awaiting match'}{' '}
+                        <span className="muted">vs</span> {match?.teamB || '…'}
+                      </h2>
                     </div>
-                    {score.source === 'sportmonks' && (
-                      <>
-                        <BoundaryTotals score={score} />
-                        <div className="feature-tabs">
-                          <button
-                            className="secondary"
-                            onClick={() => setTab('Scorecard')}
-                          >
-                            Full player scorecard
-                          </button>
+                    <span className="livebadge">
+                      <i />
+                      {match?.providerState || score?.status || 'Waiting'}
+                    </span>
+                  </div>
+                  {match?.source === 'sportmonks' && (
+                    <details className="feed-timing">
+                      <summary>
+                        {connected
+                          ? deliveryTransport === 'polling'
+                            ? 'HTTP polling'
+                            : 'WebSocket'
+                          : 'Reconnecting'}{' '}
+                        ·{' '}
+                        {provider?.pushMatches?.includes(id)
+                          ? 'Push configured'
+                          : 'Polling'}{' '}
+                        ·{' '}
+                        {match.lastSyncedAt
+                          ? 'Snapshot ' +
+                            new Date(match.lastSyncedAt).toLocaleTimeString()
+                          : 'Waiting for score'}
+                      </summary>
+                      <p>
+                        Server → browser {pushMs === null ? '—' : pushMs + ' ms'} ·
+                        excludes provider publication time, polling wait and screen
+                        rendering.{' '}
+                        {provider?.pushMatches?.includes(id)
+                          ? ''
+                          : 'Poll ' +
+                            (provider?.pollMs ?? '—') +
+                            ' ms' +
+                            (provider?.fallbackLane === 'fixture'
+                              ? ' · Direct fixture refresh'
+                              : '') +
+                            (provider?.perFixturePollMs &&
+                            provider?.perFixturePollMs !== provider?.pollMs
+                              ? ' · Per fixture ~' + provider.perFixturePollMs + ' ms'
+                              : '') +
+                            ' · Last API fetch ' +
+                            (provider?.providerFetchMs ?? '—') +
+                            ' ms · Requests this hour ' +
+                            (provider?.callsLastHour ?? '—') +
+                            '/' +
+                            (provider?.hourlyBudget ?? '—') +
+                            '. ' +
+                            (provider?.detailError || '') +
+                            (provider?.deliveryError
+                              ? ' · ' + provider.deliveryError
+                              : '')}
+                      </p>
+                    </details>
+                  )}
+                  {detailsBehind(score) && (
+                    <p className="muted tiny">
+                      Detailed scorecard and boundary totals are catching up; the headline
+                      is newer.
+                    </p>
+                  )}
+                  {match && <MatchSummary match={match} />}
+                  <div className="match-meta">
+                    {score?.venue && <span>{score.venue}</span>}
+                    {score?.toss && <span>{score.toss}</span>}
+                  </div>
+                  {score && score.scoreAvailable !== false ? (
+                    <>
+                      <div className="stats">
+                        <div>
+                          <small>
+                            {score.batting
+                              ? 'RUN RATE · ' +
+                                score.batting
+                                  .split(' ')
+                                  .map((w) => w[0])
+                                  .slice(0, 3)
+                                  .join('')
+                              : 'RUN RATE'}
+                          </small>
+                          <strong>
+                            {score.legalBalls
+                              ? ((score.runs * 6) / score.legalBalls).toFixed(2)
+                              : '0.00'}
+                          </strong>
                         </div>
-                      </>
-                    )}
-                    <div className="timeline smallballs">
-                      {score.recentChips?.length
-                        ? score.recentChips.map((v, i) => (
-                            <span
-                              key={i}
-                              className={
-                                v.startsWith('W') && !v.startsWith('Wd')
-                                  ? 'wicket'
-                                  : v === '4' || v === '6'
-                                    ? 'boundary'
-                                    : ''
-                              }
+                        <div>
+                          <small>EXTRAS</small>
+                          <strong>
+                            {score.extrasAvailable === false ? '—' : score.extras}
+                          </strong>
+                        </div>
+                        <div>
+                          <small>WICKETS</small>
+                          <strong>{score.wickets}</strong>
+                        </div>
+                      </div>
+                      {score.source === 'sportmonks' && (
+                        <>
+                          <BoundaryTotals score={score} />
+                          <div className="feature-tabs">
+                            <button
+                              className="secondary"
+                              onClick={() => setTab('Scorecard')}
                             >
-                              {v}
+                              Full player scorecard
+                            </button>
+                          </div>
+                        </>
+                      )}
+                      <div className="timeline smallballs">
+                        {score.recentChips?.length
+                          ? score.recentChips.map((v, i) => (
+                              <span
+                                key={i}
+                                className={
+                                  v.startsWith('W') && !v.startsWith('Wd')
+                                    ? 'wicket'
+                                    : v === '4' || v === '6'
+                                      ? 'boundary'
+                                      : ''
+                                }
+                              >
+                                {v}
+                              </span>
+                            ))
+                          : events.slice(-8).map((ev) => (
+                              <span
+                                key={ev.id}
+                                className={
+                                  ev.outcome === 'WICKET'
+                                    ? 'wicket'
+                                    : ev.outcome === 'FOUR' || ev.outcome === 'SIX'
+                                      ? 'boundary'
+                                      : ''
+                                }
+                              >
+                                {outcomes.find((o) => o.key === ev.outcome)?.label ||
+                                  ev.outcome}
+                              </span>
+                            ))}
+                      </div>
+                      {score.source === 'sportmonks' && score.commentary && (
+                        <p className="latest-delivery">{score.commentary}</p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="muted">
+                      No innings score available from the selected source.
+                    </p>
+                  )}
+                </section>
+                <div className="live-match-side">
+                  <div className="live-match-pickers">
+                    {match?.source === 'sportmonks' && (
+                      <LivePractice
+                        key={match.id}
+                        match={match}
+                        token={user ? token : ''}
+                        onSignIn={() => go('Profile')}
+                        offline={offline}
+                        onWallet={onPracticeWallet}
+                        onConfirmed={onPracticeConfirmed}
+                      />
+                    )}
+                  </div>
+                  <div className="live-match-extras">
+                    {match?.source === 'sportmonks' && (
+                      <ContractCentre
+                        key={match.id}
+                        match={match}
+                        token={user ? token : ''}
+                        onSignIn={() => go('Profile')}
+                      />
+                    )}
+                    <section className="panel inner">
+                      <p className="eyebrow">MATCH ROOM</p>
+                      <h3>Stay in the game</h3>
+                      <p className="muted">
+                        Live updates continue while you switch sections. Missed deliveries
+                        are recovered from the event log.
+                      </p>
+                      <button
+                        className="secondary wide"
+                        onClick={() => go('Predictions')}
+                      >
+                        View my predictions
+                      </button>
+                      <button
+                        className="secondary wide"
+                        onClick={() => go('Leaderboard')}
+                      >
+                        View leaderboard
+                      </button>
+                    </section>
+                    <section className="panel inner">
+                      <p className="eyebrow">COMMUNITY</p>
+                      <h3>Meet other fans.</h3>
+                      <p className="muted">
+                        Explore cricket discussions, clubs, shorts and fan games.
+                      </p>
+                      <button className="secondary wide" onClick={() => go('Community')}>
+                        Explore community
+                      </button>
+                    </section>
+                  </div>
+                </div>
+                <section className="panel live-match-details">
+                  <div className="tabs">
+                    {[
+                      'Scorecard',
+                      'Overs',
+                      'Commentary',
+                      'Partnerships',
+                      'Squads',
+                      'Replay',
+                    ].map((t) => (
+                      <button
+                        className={t === tab ? 'active' : ''}
+                        key={t}
+                        onClick={() => setTab(t)}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                  {tab === 'Scorecard' ? (
+                    <Scorecard score={score} />
+                  ) : tab === 'Overs' || tab === 'Partnerships' || tab === 'Squads' ? (
+                    <MatchReport score={score} mode={tab} />
+                  ) : (
+                    <>
+                      <div className="section-head inner">
+                        <h3>
+                          {tab === 'Replay' ? 'Recent delivery history' : 'Ball-by-ball'}
+                        </h3>
+                        <small className="muted">Latest {events.length} events</small>
+                      </div>
+                      {events.length === 0 && (
+                        <p className="muted inner">
+                          {score?.source === 'sportmonks'
+                            ? 'No delivery records received for this fixture yet.'
+                            : 'Waiting for the first ball.'}
+                        </p>
+                      )}
+                      {[...events]
+                        .reverse()
+                        .slice(0, tab === 'Replay' ? 100 : 20)
+                        .map((ev) => (
+                          <article key={ev.id} className="comment">
+                            <span className="eventnum">
+                              #{ev.sequence}
+                              <small>
+                                {ev.score.deliveryLabel || over(ev.score.legalBalls)}
+                              </small>
                             </span>
-                          ))
-                        : events.slice(-8).map((ev) => (
                             <span
-                              key={ev.id}
                               className={
-                                ev.outcome === 'WICKET'
+                                'ball ' +
+                                (ev.outcome === 'WICKET'
                                   ? 'wicket'
                                   : ev.outcome === 'FOUR' || ev.outcome === 'SIX'
                                     ? 'boundary'
-                                    : ''
+                                    : '')
                               }
                             >
-                              {outcomes.find((o) => o.key === ev.outcome)?.label ||
-                                ev.outcome}
+                              {outcomes.find((o) => o.key === ev.outcome)?.label || '—'}
                             </span>
-                          ))}
-                    </div>
-                    {score.source === 'sportmonks' && score.commentary && (
-                      <p className="latest-delivery">{score.commentary}</p>
-                    )}
-                  </>
-                ) : (
-                  <p className="muted">
-                    No innings score available from the selected source.
-                  </p>
-                )}
-              </section>
-              <div className="live-match-side">
-                <div className="live-match-pickers">
-                  {match?.source === 'sportmonks' && (
-                    <LivePractice
-                      key={match.id}
-                      match={match}
-                      token={user ? token : ''}
-                      onSignIn={() => go('Profile')}
-                      offline={offline}
-                      onWallet={onPracticeWallet}
-                      onConfirmed={onPracticeConfirmed}
-                    />
+                            <div>
+                              <strong>{aiText[ev.id] || ev.score.commentary}</strong>
+                              {aiText[ev.id] && <small>AI commentary</small>}
+                              <small>
+                                {ev.score.source === 'sportmonks'
+                                  ? 'Innings ' +
+                                    ev.score.innings +
+                                    ' · ' +
+                                    (ev.eventKind === 'CORRECTION'
+                                      ? 'Provider correction'
+                                      : ev.score.deliveryOutcome || 'Delivery')
+                                  : ev.score.batting +
+                                    ' · ' +
+                                    ev.score.runs +
+                                    '/' +
+                                    ev.score.wickets +
+                                    ' · game ' +
+                                    ev.score.game +
+                                    ', innings ' +
+                                    ev.score.innings}
+                              </small>
+                            </div>
+                          </article>
+                        ))}
+                    </>
                   )}
-                </div>
-                <div className="live-match-extras">
-                  {match?.source === 'sportmonks' && (
-                    <ContractCentre
-                      key={match.id}
-                      match={match}
-                      token={user ? token : ''}
-                      onSignIn={() => go('Profile')}
-                    />
-                  )}
-                  <section className="panel inner">
-                    <p className="eyebrow">MATCH ROOM</p>
-                    <h3>Stay in the game</h3>
-                    <p className="muted">
-                      Live updates continue while you switch sections. Missed deliveries
-                      are recovered from the event log.
-                    </p>
-                    <button className="secondary wide" onClick={() => go('Predictions')}>
-                      View my predictions
-                    </button>
-                    <button className="secondary wide" onClick={() => go('Leaderboard')}>
-                      View leaderboard
-                    </button>
-                  </section>
-                  <section className="panel inner">
-                    <p className="eyebrow">COMMUNITY</p>
-                    <h3>Meet other fans.</h3>
-                    <p className="muted">
-                      Explore cricket discussions, clubs, shorts and fan games.
-                    </p>
-                    <button className="secondary wide" onClick={() => go('Community')}>
-                      Explore community
-                    </button>
-                  </section>
-                </div>
+                </section>
               </div>
-              <section className="panel live-match-details">
-                <div className="tabs">
-                  {[
-                    'Scorecard',
-                    'Overs',
-                    'Commentary',
-                    'Partnerships',
-                    'Squads',
-                    'Replay',
-                  ].map((t) => (
-                    <button
-                      className={t === tab ? 'active' : ''}
-                      key={t}
-                      onClick={() => setTab(t)}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
-                {tab === 'Scorecard' ? (
-                  <Scorecard score={score} />
-                ) : tab === 'Overs' || tab === 'Partnerships' || tab === 'Squads' ? (
-                  <MatchReport score={score} mode={tab} />
-                ) : (
-                  <>
-                    <div className="section-head inner">
-                      <h3>
-                        {tab === 'Replay' ? 'Recent delivery history' : 'Ball-by-ball'}
-                      </h3>
-                      <small className="muted">Latest {events.length} events</small>
-                    </div>
-                    {events.length === 0 && (
-                      <p className="muted inner">
-                        {score?.source === 'sportmonks'
-                          ? 'No delivery records received for this fixture yet.'
-                          : 'Waiting for the first ball.'}
-                      </p>
-                    )}
-                    {[...events]
-                      .reverse()
-                      .slice(0, tab === 'Replay' ? 100 : 20)
-                      .map((ev) => (
-                        <article key={ev.id} className="comment">
-                          <span className="eventnum">
-                            #{ev.sequence}
-                            <small>
-                              {ev.score.deliveryLabel || over(ev.score.legalBalls)}
-                            </small>
-                          </span>
-                          <span
-                            className={
-                              'ball ' +
-                              (ev.outcome === 'WICKET'
-                                ? 'wicket'
-                                : ev.outcome === 'FOUR' || ev.outcome === 'SIX'
-                                  ? 'boundary'
-                                  : '')
-                            }
-                          >
-                            {outcomes.find((o) => o.key === ev.outcome)?.label || '—'}
-                          </span>
-                          <div>
-                            <strong>{aiText[ev.id] || ev.score.commentary}</strong>
-                            {aiText[ev.id] && <small>AI commentary</small>}
-                            <small>
-                              {ev.score.source === 'sportmonks'
-                                ? 'Innings ' +
-                                  ev.score.innings +
-                                  ' · ' +
-                                  (ev.eventKind === 'CORRECTION'
-                                    ? 'Provider correction'
-                                    : ev.score.deliveryOutcome || 'Delivery')
-                                : ev.score.batting +
-                                  ' · ' +
-                                  ev.score.runs +
-                                  '/' +
-                                  ev.score.wickets +
-                                  ' · game ' +
-                                  ev.score.game +
-                                  ', innings ' +
-                                  ev.score.innings}
-                            </small>
-                          </div>
-                        </article>
-                      ))}
-                  </>
-                )}
-              </section>
-            </div>
+            )}
           </>
         )}
         {page === 'Predictions' && (

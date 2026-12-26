@@ -834,7 +834,26 @@ export default function AdminPage() {
                           </b>
                           <small>{m.name}</small>
                         </div>
-                        {m.source === 'sportmonks' ? (
+                        {m.id === 'demo' ? (
+                          <button
+                            className="secondary"
+                            disabled={busy}
+                            onClick={() =>
+                              void action(async () => {
+                                await request(
+                                  '/matches/demo/simulate',
+                                  token,
+                                  'POST',
+                                  {},
+                                );
+                                setNotice('Demo delivery committed');
+                                await loadPage();
+                              })
+                            }
+                          >
+                            Simulate delivery
+                          </button>
+                        ) : m.source === 'sportmonks' ? (
                           <small>{m.providerState}</small>
                         ) : (
                           <button

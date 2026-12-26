@@ -1,0 +1,7 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> krikbuzz-live@0.20.0 test:reward-image-http
+> node tests/reward-image-http.cjs
+
+Multipart admin-only upload and public WebP retrieval passed split API routes.
+Multipart admin-only upload and public WebP retrieval passed /api routes.

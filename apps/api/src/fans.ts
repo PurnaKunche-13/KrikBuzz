@@ -35,7 +35,7 @@ import { Db, lockMatch, lockUser } from './db';
 import { OUTCOMES, BALL_INTERVAL, MAX_BALLS, initialScore } from './engine';
 import type { Score } from '@krikbuzz/contracts';
 import { Prisma } from '@prisma/client';
-import { cricketMode, matchSource } from './data-mode';
+import { cricketMode, matchSource, visibleMatches } from './data-mode';
 import { randomUUID } from 'node:crypto';
 import { parse, uniqueError } from './security';
 @Controller('predictions')
@@ -234,6 +234,10 @@ export class PredictionController {
         await lockMatch(tx, p.matchId);
         const m = await tx.match.findUnique({ where: { id: p.matchId } });
         if (!m) throw new NotFoundException();
+        if (m.id === 'demo')
+          throw new ConflictException(
+            'Use the mandatory next-over prediction endpoint for demo',
+          );
         if (m.source !== 'demo' || cricketMode() !== 'demo')
           throw new ConflictException(
             'Real-match predictions require verified pre-delivery lock events.',
@@ -295,6 +299,10 @@ export class PredictionController {
         await lockMatch(tx, p.matchId);
         const m = await tx.match.findUnique({ where: { id: p.matchId } });
         if (!m) throw new NotFoundException('Match not found');
+        if (m.id === 'demo')
+          throw new ConflictException(
+            'Use the mandatory next-over prediction endpoint for demo',
+          );
         if (m.source !== 'demo' || cricketMode() !== 'demo')
           throw new ConflictException(
             'Real-match predictions require verified pre-delivery lock events.',
@@ -506,7 +514,7 @@ export class AdminController {
         orderBy: { createdAt: 'desc' },
       }),
       this.db.match.findMany({
-        where: { source: matchSource() },
+        where: visibleMatches(),
         select: {
           id: true,
           name: true,
@@ -806,6 +814,8 @@ export class AdminController {
     @Body() body: unknown,
   ) {
     const { paused } = parse(z.object({ paused: z.boolean() }), body);
+    if (id === 'demo')
+      throw new BadRequestException('The evaluator demo cannot be paused');
     return this.db.$transaction(async (tx) => {
       await lockMatch(tx, id);
       if (

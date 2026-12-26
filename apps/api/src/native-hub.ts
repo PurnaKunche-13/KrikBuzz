@@ -1,8 +1,9 @@
-import { matchSource } from './data-mode';
+import { sourceFor } from './data-mode';
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { Server } from 'node:http';
 import { Db } from './db';
+import { PublicReads } from './runtime';
 import { wireBall } from './contract-rules';
 type Peer = {
   ws: WebSocket;
@@ -16,6 +17,8 @@ type Peer = {
 export class NativeHub implements OnModuleDestroy {
   private server?: WebSocketServer;
   private timer?: NodeJS.Timeout;
+  private heartbeats?: NodeJS.Timeout;
+  private reads = new PublicReads(512);
   private rooms = new Map<string, Set<Peer>>();
   constructor(private db: Db) {}
   attach(http: Server) {
@@ -49,6 +52,18 @@ export class NativeHub implements OnModuleDestroy {
     // Recover a lost last event as well as gaps. Share the head query per room.
     this.timer = setInterval(() => {
       for (const [id, peers] of this.rooms) {
+        void this.db.match
+          .findFirst({ where: { id, source: sourceFor(id) }, select: { sequence: true } })
+          .then((m) => {
+            if (m)
+              for (const p of peers)
+                if (p.seq < m.sequence && !p.replaying) void this.catchup(p);
+          })
+          .catch(() => {});
+      }
+    }, 1000);
+    this.heartbeats = setInterval(() => {
+      for (const peers of this.rooms.values()) {
         for (const p of peers) {
           if (!p.alive) {
             p.ws.terminate();
@@ -57,16 +72,8 @@ export class NativeHub implements OnModuleDestroy {
           p.alive = false;
           p.ws.ping();
         }
-        void this.db.match
-          .findFirst({ where: { id, source: matchSource() }, select: { sequence: true } })
-          .then((m) => {
-            if (m)
-              for (const p of peers)
-                if (p.seq < m.sequence && !p.replaying) void this.catchup(p);
-          })
-          .catch(() => {});
       }
-    }, 10000);
+    }, 20000);
   }
   private join(ws: WebSocket, matchId: string, seq: number) {
     const p: Peer = {
@@ -95,12 +102,13 @@ export class NativeHub implements OnModuleDestroy {
       p.ws.close(1013, 'Reconnect with last sequence');
       return false;
     }
-    p.ws.send(JSON.stringify(value));
+    p.ws.send(typeof value === 'string' ? value : JSON.stringify(value));
     return true;
   }
-  private ball(p: Peer, event: any) {
+  private ball(p: Peer, event: any, serialized?: string) {
     if (event.sequence <= p.seq) return;
-    if (event.sequence !== p.seq + 1 || !this.send(p, wireBall(event))) return false;
+    if (event.sequence !== p.seq + 1 || !this.send(p, serialized ?? wireBall(event)))
+      return false;
     p.seq = event.sequence;
     return true;
   }
@@ -108,28 +116,39 @@ export class NativeHub implements OnModuleDestroy {
     if (!initial && p.replaying) return;
     p.replaying = true;
     try {
-      const m = await this.db.match.findFirst({
-        where: { id: p.matchId, source: matchSource() },
-        select: { sequence: true },
-      });
+      const m = await this.reads.read('head:' + p.matchId, 30, () =>
+        this.db.match.findFirst({
+          where: { id: p.matchId, source: sourceFor(p.matchId) },
+          select: { sequence: true },
+        }),
+      );
       if (!m || p.seq > m.sequence) {
         p.ws.close(1008, 'Invalid match or cursor');
         return;
       }
       // Bounded batches with an ordered cursor. A concurrent publication is buffered.
       while (p.ws.readyState === WebSocket.OPEN) {
-        const rows = await this.db.ballEvent.findMany({
-          where: { matchId: p.matchId, sequence: { gt: p.seq } },
-          orderBy: { sequence: 'asc' },
-          take: 200,
-        });
+        const rows = await this.reads.read(
+          'replay:' + p.matchId + ':' + p.seq + ':' + m.sequence,
+          200,
+          () =>
+            this.db.ballEvent.findMany({
+              where: { matchId: p.matchId, sequence: { gt: p.seq, lte: m.sequence } },
+              orderBy: { sequence: 'asc' },
+              take: 200,
+            }),
+        );
         for (const row of rows) {
           if (!this.ball(p, row)) {
             p.ws.close(1013, 'Replay gap or backpressure');
             return;
           }
         }
-        if (rows.length < 200) break;
+        if (p.seq >= m.sequence) break;
+        if (!rows.length) {
+          p.ws.close(1013, 'History gap');
+          return;
+        }
       }
       for (const [seq, row] of [...p.pending].sort((a, b) => a[0] - b[0])) {
         if (seq <= p.seq) {
@@ -144,6 +163,8 @@ export class NativeHub implements OnModuleDestroy {
     } finally {
       p.replaying = false;
     }
+    if (!p.pending.size && p.ws.readyState === WebSocket.OPEN)
+      this.send(p, { type: 'replay_complete', seq: p.seq });
     if (p.pending.size && p.ws.readyState === WebSocket.OPEN) {
       // Only DB-committed events are published. Retry a transient gap without a busy loop.
       setTimeout(() => {
@@ -152,10 +173,11 @@ export class NativeHub implements OnModuleDestroy {
     }
   }
   broadcast(event: any) {
+    const serialized = JSON.stringify(wireBall(event));
     for (const p of this.rooms.get(event.matchId) || []) {
       if (event.sequence <= p.seq) continue;
       if (!p.replaying && event.sequence === p.seq + 1) {
-        this.ball(p, event);
+        this.ball(p, event, serialized);
         continue;
       }
       p.pending.set(event.sequence, event);
@@ -167,10 +189,12 @@ export class NativeHub implements OnModuleDestroy {
     }
   }
   message(matchId: string, value: any) {
-    for (const p of this.rooms.get(matchId) || []) this.send(p, value);
+    const serialized = JSON.stringify(value);
+    for (const p of this.rooms.get(matchId) || []) this.send(p, serialized);
   }
   onModuleDestroy() {
     if (this.timer) clearInterval(this.timer);
+    if (this.heartbeats) clearInterval(this.heartbeats);
     for (const peers of this.rooms.values()) for (const p of peers) p.ws.terminate();
     this.server?.close();
   }

@@ -32,13 +32,20 @@ class Health {
     private db: Db,
     private fast: FastScoreService,
   ) {}
+  @Get('clock') async clock() {
+    // BallEvent.createdAt uses the database clock. Calibrate against that source.
+    const rows = await this.db.$queryRaw<
+      { ms: bigint }[]
+    >`SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint AS ms`;
+    return { serverTime: Number(rows[0].ms) };
+  }
   @Get('health') health() {
     return this.reads.read('health', 1000, async () => {
       try {
         await Promise.all([this.db.$queryRaw`SELECT 1`, this.fast.ping()]);
         return {
           status: 'ok',
-          release: '0.19.0',
+          release: '0.20.0',
           deployment: process.env.KB_SINGLE_SITE === 'true' ? 'combined' : 'api',
         };
       } catch {
@@ -102,7 +109,8 @@ async function main() {
     await NestFactory.create<import('@nestjs/platform-express').NestExpressApplication>(
       AppModule,
     );
-  if (process.env.RENDER) app.set('trust proxy', 1);
+  if (process.env.RENDER || process.env.KB_TRUST_PROXY === 'true')
+    app.set('trust proxy', 1);
   app.useBodyParser('json', { limit: '4mb' });
   app.enableCors({
     origin: (process.env.WEB_ORIGINS || 'http://localhost:3000')
@@ -119,24 +127,6 @@ async function main() {
     });
   const db = app.get(Db);
   await app.get(AuthService).provisionAdmin();
-  if (cricketMode() === 'demo')
-    for (const reward of [
-      {
-        id: 'demo-jersey',
-        name: 'Krikbuzz Jersey',
-        description: 'Demo catalogue item • fulfillment is manual',
-        cost: 100,
-        stock: 20,
-      },
-      {
-        id: 'demo-cap',
-        name: 'Cricket Cap',
-        description: 'Demo catalogue item • fulfillment is manual',
-        cost: 50,
-        stock: 30,
-      },
-    ])
-      await db.reward.upsert({ where: { id: reward.id }, create: reward, update: {} });
   await app.init();
   app.get(NativeHub).attach(app.getHttpServer());
   await app.listen(Number(process.env.PORT || 4000), '0.0.0.0');

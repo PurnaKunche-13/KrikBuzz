@@ -1,0 +1,6 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> krikbuzz-live@0.20.0 test:cricket-http
+> node tests/cricket-http.cjs
+
+PASS cricket HTTP CRUD, admin authorization, scoped squads, historical transfers, published event rules, private entries, idempotent practice awards and audit records (relational test doubles).
