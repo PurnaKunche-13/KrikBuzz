@@ -167,10 +167,10 @@ export async function groundedAnswer(s: Score, question: string, previous: Score
         answer = 'Current run rate: ' + ((s.runs * 6) / s.legalBalls).toFixed(2) + '.';
       break;
     case 'required_rate':
-      if (s.target != null && s.source !== 'sportmonks' && s.legalBalls < 12)
+      if (s.target != null && s.source !== 'sportmonks' && s.legalBalls < 120)
         answer =
           'Required run rate: ' +
-          ((Math.max(0, s.target - s.runs) * 6) / (12 - s.legalBalls)).toFixed(2) +
+          ((Math.max(0, s.target - s.runs) * 6) / (120 - s.legalBalls)).toFixed(2) +
           '.';
       break;
     case 'boundaries': {

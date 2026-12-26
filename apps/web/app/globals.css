@@ -4218,3 +4218,13 @@ main > .panel + .column {
 @media(prefers-reduced-motion:reduce){.demo-skeleton span{animation:none;}}
 
 .evaluation-shell {max-width:1100px;min-width:0;} .evaluation-shell > .panel {margin:16px 0;} .evaluation-shell .top {flex-wrap:wrap;} .evaluation-shell button:focus-visible,.evaluation-shell a:focus-visible {outline:2px solid #b9f869;outline-offset:3px;}
+/* Demo feed has two children, unlike the legacy three-column feed. */
+.demo-centre {align-items:start;}
+.demo-centre .panel {align-self:start;overflow-wrap:break-word;word-break:normal;}
+.demo-centre .demo-comment {grid-template-columns: minmax(48px,auto) minmax(0,1fr);align-items:start;padding:12px 0;gap:12px;}
+.demo-comment-copy {min-width:0;word-break:normal;overflow-wrap:break-word;}
+.demo-comment-copy strong {display:block;white-space:normal;line-height:1.5;}
+.demo-outcome {display:inline-block;padding:3px 8px;border-radius:5px;background:#374151;color:#fff;margin-bottom:5px;font-size:12px;}
+.demo-outcome.outcome-four {background:#1d4ed8;}.demo-outcome.outcome-six {background:#166534;}.demo-outcome.outcome-wicket {background:#991b1b;}.demo-outcome.outcome-wide,.demo-outcome.outcome-no_ball {background:#92400e;}
+.demo-current {display:flex;flex-wrap:wrap;gap:8px 20px;font-size:.85rem;}
+.demo-centre .scorecard {padding:0;min-width:0;}.demo-centre .table-scroll {max-width:100%;overflow-x:auto;}

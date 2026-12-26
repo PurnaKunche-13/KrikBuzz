@@ -11,10 +11,14 @@ export const OUTCOMES = [
   'NO_BALL',
 ] as const;
 export const BALL_INTERVAL = 3000;
-// Short two-over demonstration innings; no external provider.
-export const MAX_BALLS = 12;
+// T20 demonstration innings; no external provider.
+export const MAX_BALLS = 120;
 export function roster(team: string) {
-  return Array.from({ length: 11 }, (_, i) => team + ' Player ' + (i + 1));
+  const names: Record<string, string[]> = {
+    'Mumbai Mariners': ['Arjun Sharma','Rohan Mehta','Vikram Singh','Rahul Verma','Dev Patel','Kunal Desai','Nikhil Joshi','Aman Yadav','Siddharth Nair','Harsh Malhotra','Pranav Kulkarni'],
+    'Chennai Kingsmen': ['Aditya Kumar','Sanjay Prakash','Ashwin Rajan','Varun Krishna','Naveen Kumar','Suresh Reddy','Deepak Menon','Karthik Rao','Vignesh Iyer','Ajay Prasad','Manoj Babu'],
+  };
+  return names[team] ?? Array.from({ length: 11 }, (_, i) => team + ' Player ' + (i + 1));
 }
 function statFields(batting: string, bowling: string) {
   return {
@@ -32,6 +36,9 @@ function statFields(batting: string, bowling: string) {
     striker: 0,
     nonStriker: 1,
     partnership: 0,
+    partnershipBalls: 0,
+    fallOfWickets: [],
+    freeHit: false,
     overRuns: 0,
     overDeliveries: 0,
   };
@@ -57,6 +64,8 @@ export function initialScore(
     batting,
     bowling,
     ...statFields(batting, bowling),
+    format: 'T20',
+    lineup: [batting, bowling].flatMap(team => roster(team).map((name, i) => ({id: team + ':' + i, name, team, role: i < 2 ? 'Opening batter' : i === 3 ? 'Wicketkeeper-batter' : i < 5 ? 'Batter' : i < 7 ? 'All-rounder' : i % 2 ? 'Fast bowler' : 'Spin bowler'}))),
   };
 }
 export function overs(balls: number) {
@@ -143,6 +152,8 @@ export function advance(
     nonStriker = s.nonStriker ?? 1;
   const batter = batters[striker],
     bowler = bowlers[Math.floor(s.legalBalls / 6) % bowlers.length];
+  // A free hit cannot produce a conventional bowler-attributed wicket.
+  if (s.freeHit && outcome === 'WICKET') outcome = 'DOT';
   const extra = outcome === 'WIDE' || outcome === 'NO_BALL',
     run = runs[outcome];
   if (!extra) {
@@ -158,11 +169,19 @@ export function advance(
   s.overRuns = (s.overRuns || 0) + run;
   s.overDeliveries = (s.overDeliveries || 0) + 1;
   s.partnership = (s.partnership || 0) + run;
+  s.partnershipBalls = (s.partnershipBalls || 0) + (extra ? 0 : 1);
+  s.freeHit = outcome === 'NO_BALL' || (!!s.freeHit && extra);
+  bowler.dots = (bowler.dots || 0) + (outcome === 'DOT' ? 1 : 0);
+  bowler.wides = (bowler.wides || 0) + (outcome === 'WIDE' ? 1 : 0);
+  bowler.noBalls = (bowler.noBalls || 0) + (outcome === 'NO_BALL' ? 1 : 0);
   if (outcome === 'WICKET') {
     batter.out = true;
+    batter.dismissal = 'b ' + bowler.name;
+    s.fallOfWickets = [...(s.fallOfWickets || []), {name: batter.name, runs: s.runs, wickets: s.wickets + 1, over: overs(s.legalBalls + 1), dismissal: batter.dismissal}];
     bowler.wickets++;
     striker = Math.min(s.wickets + 2, 10);
     s.partnership = 0;
+    s.partnershipBalls = 0;
   } else if (!extra && run % 2 === 1) [striker, nonStriker] = [nonStriker, striker];
   s.runs += run;
   if (outcome === 'WIDE' || outcome === 'NO_BALL') s.extras++;
@@ -176,6 +195,7 @@ export function advance(
   const inningsEnded =
     s.status === 'COMPLETE' || s.legalBalls >= MAX_BALLS || s.wickets === 10;
   if ((!extra && s.legalBalls % 6 === 0) || inningsEnded) {
+    if (!extra && s.legalBalls % 6 === 0 && s.overRuns === 0) bowler.maidens = (bowler.maidens || 0) + 1;
     s.completedOver = {
       game: s.game,
       innings: s.innings,
@@ -217,7 +237,7 @@ export function advance(
     nonStriker,
     sequence: seq,
     lastOutcome: outcome,
-    commentary: batter.name + ' faces ' + bowler.name + '. ' + descriptions[outcome],
+    commentary: bowler.name + ' to ' + batter.name + '. ' + (outcome === 'WICKET' ? 'OUT! Bowled for ' + batter.runs + ' (' + batter.balls + ').' : descriptions[outcome]),
   };
 }
 export const BALL_REWARDS: Partial<Record<Outcome, number>> = {

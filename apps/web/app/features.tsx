@@ -941,15 +941,11 @@ function DemoScorecard({ score }: { score: Score | undefined }) {
           </thead>
           <tbody>
             {score.batters
-              ?.filter(
-                (b, i) =>
-                  b.balls || b.out || i === score.striker || i === score.nonStriker,
-              )
-              .map((b) => (
+              ?.map((b, i) => (
                 <tr key={b.name}>
                   <td>
                     {b.name}
-                    {b.out ? ' (out)' : ''}
+                    {b.out ? ' · ' + (b.dismissal || 'out') : i === score.striker ? ' *' : i === score.nonStriker ? ' · non-striker' : b.balls ? ' · not out' : ' · yet to bat'}
                   </td>
                   <td>{b.runs}</td>
                   <td>{b.balls}</td>
@@ -974,7 +970,7 @@ function DemoScorecard({ score }: { score: Score | undefined }) {
               <th>O</th>
               <th>R</th>
               <th>W</th>
-              <th>Economy</th>
+              <th>Economy</th><th>M</th><th>Dots</th><th>Wd</th><th>Nb</th>
             </tr>
           </thead>
           <tbody>
@@ -988,7 +984,7 @@ function DemoScorecard({ score }: { score: Score | undefined }) {
                   </td>
                   <td>{b.runs}</td>
                   <td>{b.wickets}</td>
-                  <td>{b.balls ? ((b.runs * 6) / b.balls).toFixed(2) : '—'}</td>
+                  <td>{b.balls ? ((b.runs * 6) / b.balls).toFixed(2) : '—'}</td><td>{b.maidens ?? '—'}</td><td>{b.dots ?? '—'}</td><td>{b.wides ?? '—'}</td><td>{b.noBalls ?? '—'}</td>
                 </tr>
               ))}
           </tbody>

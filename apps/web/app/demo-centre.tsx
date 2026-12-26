@@ -372,10 +372,10 @@ export function DemoCentre({
             {s.target !== null && s.target !== undefined && (
               <p>
                 Target {s.target} · Need {Math.max(0, s.target - s.runs)} from{' '}
-                {Math.max(0, 12 - s.legalBalls)} legal balls{' '}
-                {s.legalBalls < 12
+                {Math.max(0, 120 - s.legalBalls)} legal balls{' '}
+                {s.legalBalls < 120
                   ? ' · Required rate ' +
-                    ((Math.max(0, s.target - s.runs) * 6) / (12 - s.legalBalls)).toFixed(
+                    ((Math.max(0, s.target - s.runs) * 6) / (120 - s.legalBalls)).toFixed(
                       2,
                     )
                   : ''}
@@ -383,6 +383,7 @@ export function DemoCentre({
             )}
             {s.note && <p role="status">{s.note}</p>}
             <p>{s.commentary}</p>
+            <div className="demo-current"><span>Striker: {s.batters?.[s.striker ?? 0]?.name ?? '—'}</span><span>Non-striker: {s.batters?.[s.nonStriker ?? 1]?.name ?? '—'}</span><span>Last bowler: {s.lastBowler ?? '—'}</span><span>Partnership: {s.partnership ?? 0} ({s.partnershipBalls ?? '—'} balls)</span></div>
             <div className="timeline smallballs">
               {balls.slice(-8).map((b) => (
                 <span key={b.id}>{b.outcome}</span>
@@ -471,6 +472,7 @@ export function DemoCentre({
       <section className="panel inner">
         <h3>Player scorecard</h3>
         {s ? <Scorecard score={s} /> : <p>Waiting for delivery data.</p>}
+        {!!s?.fallOfWickets?.length && <><h3>Fall of wickets</h3>{s.fallOfWickets.map(w => <p key={w.wickets}>{w.runs}/{w.wickets} — {w.name}, {w.over} overs · {w.dismissal}</p>)}</>}
       </section>
       <section className="panel inner">
         <h3>Ball-by-ball commentary</h3>
@@ -479,12 +481,13 @@ export function DemoCentre({
             .slice(-30)
             .reverse()
             .map((b) => (
-              <article className="comment" key={b.id}>
+              <article className="comment demo-comment" key={b.id}>
                 <span className="eventnum">
                   #{b.sequence}
                   <small>{overs(b.score.legalBalls)}</small>
                 </span>
-                <div>
+                <div className="demo-comment-copy">
+                  <span className={"demo-outcome outcome-" + b.outcome.toLowerCase()}>{b.outcome}</span>
                   <strong>{ai[b.id] ?? b.score.commentary ?? b.outcome}</strong>
                   <small>
                     {ai[b.id]

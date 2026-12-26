@@ -89,3 +89,19 @@ test('serialized restart continues sequence and partial chase over counts extras
   assert.equal(s.game, 2);
   assert.equal(s.sequence, MAX_BALLS + 3);
 });
+
+test('fictional T20 roster, bowling quota and free hit', () => {
+  const a = 'Mumbai Mariners', b = 'Chennai Kingsmen';
+  let s = initialScore('demo', a, b);
+  assert.equal(s.batters?.[0].name, 'Arjun Sharma');
+  for (let i = 0; i < 120; i++) s = advance(s, 'DOT', a, b);
+  assert.equal(s.legalBalls, 120);
+  assert.ok(s.bowlers?.every(x => x.balls <= 24));
+  s = advance(s, 'ONE', a, b);
+  assert.equal(s.status, 'COMPLETE');
+  s = advance(s, 'NO_BALL', a, b);
+  s = advance(s, 'WICKET', a, b);
+  assert.equal(s.wickets, 0);
+  s = advance(s, 'WICKET', a, b);
+  assert.equal(s.fallOfWickets?.length, 1);
+});

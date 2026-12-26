@@ -27,6 +27,9 @@ export type Score = {
   striker?: number;
   nonStriker?: number;
   partnership?: number;
+  partnershipBalls?: number;
+  freeHit?: boolean;
+  fallOfWickets?: {name:string; runs:number; wickets:number; over:string; dismissal:string}[];
   overRuns?: number;
   overDeliveries?: number;
   completedOver?: { game: number; innings: number; over: number; runs: number };
@@ -102,8 +105,9 @@ export type Batter = {
   fours: number;
   sixes: number;
   out: boolean;
+  dismissal?: string;
 };
-export type Bowler = { name: string; balls: number; runs: number; wickets: number };
+export type Bowler = { name: string; balls: number; runs: number; wickets: number; dots?: number; wides?: number; noBalls?: number; maidens?: number };
 
 export type InningsBatter = {
   id: string;

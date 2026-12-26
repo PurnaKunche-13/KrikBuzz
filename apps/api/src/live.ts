@@ -262,7 +262,8 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
           (!force && m.nextBallAt.getTime() > Date.now())
         )
           return null;
-        const outcome = drawOutcome(),
+        const drawn = drawOutcome(),
+          outcome = (m.score as unknown as Score).freeHit && drawn === 'WICKET' ? 'DOT' : drawn,
           next = new Date(m.id === 'demo' && !force ? Math.max(m.nextBallAt.getTime() + 2000, Date.now() + 1000) : Date.now() + (m.id === 'demo' ? 2000 : BALL_INTERVAL));
         const score = {
           ...advance(
