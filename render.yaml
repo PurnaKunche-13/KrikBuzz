@@ -2,13 +2,18 @@ services:
   - type: web
     name: krikbuzz-combined
     runtime: docker
-    plan: free
+    plan: starter
     region: singapore
     dockerfilePath: ./Dockerfile
     dockerContext: .
+    preDeployCommand: sh /app/infra/migrate.sh
     healthCheckPath: /api/health
     envVars:
       - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: REDIS_URL
         sync: false
       - key: SUPABASE_URL
         sync: false
@@ -18,12 +23,6 @@ services:
         sync: false
       - key: ADMIN_EMAILS
         sync: false
-      - key: SPORTMONKS_API_TOKEN
-        sync: false
-      - key: SPORTMONKS_POLL_MS
-        value: "2500"
-      - key: SPORTMONKS_MAX_CALLS_PER_HOUR
-        value: "1800"
       - key: CRICKET_DATA_MODE
         value: demo
       - key: AUTH_ADMIN_EMAIL

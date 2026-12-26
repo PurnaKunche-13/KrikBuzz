@@ -15,7 +15,7 @@ RUN npm run build -w @krikbuzz/api
 WORKDIR /app/apps/api
 ENV NODE_ENV=production
 EXPOSE 4000
-CMD ["sh","-c","npx prisma migrate deploy && node dist/main.js"]
+CMD ["node","dist/main.js"]
 FROM dependencies AS web
 ARG NEXT_PUBLIC_API_URL=http://localhost:4000
 ARG NEXT_PUBLIC_SUPABASE_URL
@@ -31,7 +31,7 @@ CMD ["npm","start"]
 # Default Render Docker target. Compose continues to select the named api and web stages above.
 FROM dependencies AS single
 RUN apt-get update && apt-get install -y --no-install-recommends redis-server redis-tools tini && rm -rf /var/lib/apt/lists/*
-COPY infra/single-site.sh /app/infra/single-site.sh
+COPY infra/single-site.sh infra/migrate.sh /app/infra/
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 ENV NODE_ENV=production

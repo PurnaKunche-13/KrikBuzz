@@ -1,7 +1,20 @@
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient, Prisma } from '@prisma/client';
 @Injectable()
-export class Db extends PrismaClient implements OnModuleDestroy {
+export class Db extends PrismaClient implements OnModuleDestroy, OnModuleInit {
+  async onModuleInit() {
+    await this.waitUntilReady();
+  }
+  async waitUntilReady() {
+    for (let attempt = 0; ; attempt++) {
+      try { await this.$connect(); await this.$queryRaw`SELECT 1`; return; }
+      catch (error) {
+        const code = (error as { code?: string; errorCode?: string }).code || (error as { errorCode?: string }).errorCode;
+        if (attempt >= 5 || (code && !["P1001", "P1002", "P1017", "P2024", "P2037"].includes(code))) throw error;
+        await new Promise(resolve => setTimeout(resolve, Math.min(1000 * 2 ** attempt, 16000)));
+      }
+    }
+  }
   async onModuleDestroy() {
     await this.$disconnect();
   }

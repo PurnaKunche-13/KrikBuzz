@@ -5,7 +5,8 @@ x-api: &api
     target: api
   restart: unless-stopped
   environment: &api-env
-    DATABASE_URL: postgresql://eval:local-evaluation-only@postgres:5432/krikbuzz?connection_limit=8
+    DATABASE_URL: postgresql://eval:local-evaluation-only@postgres:5432/krikbuzz?connection_limit=2
+    DIRECT_URL: postgresql://eval:local-evaluation-only@postgres:5432/krikbuzz?connection_limit=1
     REDIS_URL: redis://redis:6379
     CRICKET_DATA_MODE: demo
     KB_TRUST_PROXY: "true"
@@ -60,6 +61,7 @@ services:
       target: api
     environment:
       DATABASE_URL: postgresql://eval:local-evaluation-only@postgres:5432/krikbuzz
+      DIRECT_URL: postgresql://eval:local-evaluation-only@postgres:5432/krikbuzz
     command: ["../../node_modules/.bin/prisma","migrate","deploy"]
     depends_on:
       postgres:

@@ -5,3 +5,9 @@ dist/
 .env
 .env.local
 *.log
+
+.env.*
+!.env.example
+*.pem
+*.key
+coverage/

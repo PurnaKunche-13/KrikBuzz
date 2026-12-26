@@ -10,6 +10,14 @@ services:
       interval: 3s
       timeout: 3s
       retries: 30
+  migrate:
+    build:
+      context: .
+      target: api
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      DIRECT_URL: ${DIRECT_URL:?Set DIRECT_URL}
+    command: ["../../node_modules/.bin/prisma", "migrate", "deploy"]
   api:
     build:
       context: .
@@ -17,6 +25,7 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set the Supabase database connection in .env}
+      DIRECT_URL: ${DIRECT_URL:?Set DIRECT_URL}
       REDIS_URL: redis://redis:6379
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
@@ -47,6 +56,8 @@ services:
     ports:
       - "${LAN_BIND:-127.0.0.1}:4000:4000"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     healthcheck:

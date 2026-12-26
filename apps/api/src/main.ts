@@ -32,11 +32,7 @@ class Health {
     return this.reads.read('health', 1000, async () => {
       try {
         await Promise.all([this.db.$queryRaw`SELECT 1`, this.fast.ping()]);
-        return {
-          status: 'ok',
-          release: '0.20.0',
-          deployment: process.env.KB_SINGLE_SITE === 'true' ? 'combined' : 'api',
-        };
+        return { status: 'ok' };
       } catch {
         throw new ServiceUnavailableException('Database or Redis unavailable');
       }
@@ -100,6 +96,7 @@ async function main() {
       next();
     });
   const db = app.get(Db);
+  await db.waitUntilReady();
   await app.get(AuthService).provisionAdmin();
   await app.init();
   app.get(NativeHub).attach(app.getHttpServer());

@@ -28,5 +28,7 @@ if [ -z "${REDIS_URL:-}" ]; then
 fi
 node -e 'require("./dist/runtime").checkConfig(process.env)'
 node -e 'const Redis=require("ioredis"); const r=new Redis(process.env.REDIS_URL,{connectTimeout:5000,commandTimeout:5000,maxRetriesPerRequest:0,retryStrategy:()=>null}); r.on("error",()=>{}); r.ping().then(v=>{if(v!=="PONG")throw Error("Redis ping failed");}).catch(()=>{console.error("Redis startup check failed");process.exitCode=1;}).finally(()=>r.disconnect())'
-../../node_modules/.bin/prisma migrate deploy
+if [ "${KB_RUN_MIGRATIONS:-false}" = true ]; then
+ sh /app/infra/migrate.sh
+fi
 exec node dist/main.js
