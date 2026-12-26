@@ -1,0 +1,35 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> krikbuzz-live@0.20.0 test:web
+> node --import tsx --test apps/web/app/*.test.ts
+
+✔ conversation pages merge in stable chronological order without duplicates (96.467144ms)
+✔ latest page preserves paginated history but removes deleted messages in the current window (1.649896ms)
+✔ date separators recognize today using the viewer local date (38.433464ms)
+✔ CSV import supports quoting, escaped quotes, CRLF, optional fields and role aliases (2.640349ms)
+✔ CSV import rejects missing columns, unknown role, malformed quotes and wrong columns (2.728834ms)
+✔ legacy empty profile and no-content success do not invoke a JSON parser (7.140746ms)
+✔ non-JSON gateway errors and missing dashboard payloads remain failures (5.061116ms)
+✔ hosted website rejects loopback and its own address as API (0.938876ms)
+✔ runtime API settings override a stale local build (1.156904ms)
+✔ fast snapshots cannot rewind the durable event sequence or newer score (3.880949ms)
+✔ a newer provider correction can lower runs, and persisted details catch up (0.562823ms)
+✔ push revisions resolve clock ties, reject stale packets and allow corrections (1.07496ms)
+✔ new summary cannot label the last ball with an older commentary (0.300793ms)
+✔ both real teams have their own runs, wickets and overs (5.916636ms)
+✔ absent opponent score is not synthesized (1.09086ms)
+✔ multiple innings are preserved in cricket order (0.462465ms)
+✔ known bowling team is labelled without manufacturing a score (0.432149ms)
+✔ roles are not displayed as active during breaks or unknown play (0.564967ms)
+✔ the latest headline replaces a stale current-innings lineage row (0.335417ms)
+✔ feature destinations preserve group, direct selection and label (3.98835ms)
+✔ default and invalid group destinations fall back to the first feature (1.671145ms)
+✔ standalone navigation does not retain a feature selection (0.377576ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1574.343374

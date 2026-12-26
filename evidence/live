@@ -1,0 +1,54 @@
+{
+  "origins": [
+    "http://127.0.0.1:4401",
+    "http://127.0.0.1:4402"
+  ],
+  "clients": 50,
+  "liveBalls": 10,
+  "samples": 500,
+  "clockCalibration": [
+    {
+      "offset": 1,
+      "uncertainty": 6
+    },
+    {
+      "offset": 0.5,
+      "uncertainty": 5.5
+    }
+  ],
+  "estimatedMs": {
+    "p50": 96,
+    "p95": 1827.5,
+    "p99": 2031,
+    "max": 2032
+  },
+  "conservativeUpperBoundMs": {
+    "p50": 102,
+    "p95": 1833,
+    "p99": 2037,
+    "max": 2038
+  },
+  "missing": 0,
+  "duplicates": 0,
+  "outOfOrder": 0,
+  "possiblyDelayed": 50
+}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Cannot demonstrate <1s latency with the measured clock uncertainty
+
+50 !== 0
+
+    at file:///workspace/scratch/790c168c934c/compliance/tests/contract-live.mjs:131:10
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 50,
+  expected: 0,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.24.0

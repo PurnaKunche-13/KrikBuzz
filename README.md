@@ -1,3 +1,5 @@
+**Current verification** — Read [FINAL_COMPLIANCE_REPORT.md](FINAL_COMPLIANCE_REPORT.md) and evidence/ first. Older verification notes describe the previous release.
+
 # Krikbuzz Live v0.20.0 — evaluator-focused release
 
 A mobile-first cricket match centre, built from the v0.19.0 player update. The original evaluator problem statement is the priority. See [the compliance report](docs/COMPLIANCE.md) for the exact verification boundary. **This is not a certified million-user or production-latency release.**

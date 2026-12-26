@@ -1,0 +1,19 @@
+{"count":50,"first":24,"deliveries":10,"expected":500,"received":500,"missing":0,"dup":0,"order":0,"diff":0,"errors":0,"average":289.278,"p50":253,"p95":634,"p99":790,"max":845,"late":0,"bytes":1159200,"intervals":[3080,3680,3084,2872,3083,4265,2956,3012,2840]}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+  assert.ok(!result.missing&&!dup&&!order&&!diff&&!errors&&!result.late&&q(1)<1000&&ages[0]>=0&&Math.max(...intervals)<=3000)
+
+    at file:///workspace/scratch/790c168c934c/compliance/tests/stages.mjs:42:9 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v24.24.0

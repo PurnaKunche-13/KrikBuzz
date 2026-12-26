@@ -245,7 +245,7 @@ export function Sidebar({
           <span>
             Development release
             <br />
-            <small>v0.19.0 · Real cricket</small>
+            <small>Live match centre</small>
           </span>
         </div>
       </aside>

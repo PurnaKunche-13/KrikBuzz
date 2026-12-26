@@ -116,7 +116,7 @@ export class NativeHub implements OnModuleDestroy {
     if (!initial && p.replaying) return;
     p.replaying = true;
     try {
-      const m = await this.reads.read('head:' + p.matchId, 30, () =>
+      const m = await this.reads.read('head:' + p.matchId + ':' + p.seq, 30, () =>
         this.db.match.findFirst({
           where: { id: p.matchId, source: sourceFor(p.matchId) },
           select: { sequence: true },
@@ -139,7 +139,7 @@ export class NativeHub implements OnModuleDestroy {
             }),
         );
         for (const row of rows) {
-          if (!this.ball(p, row)) {
+          if (!this.ball(p, row, JSON.stringify({ ...wireBall(row), replay: true }))) {
             p.ws.close(1013, 'Replay gap or backpressure');
             return;
           }

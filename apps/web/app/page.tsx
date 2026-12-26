@@ -890,7 +890,7 @@ export default function Home() {
                 <h2>Every ball. Every moment.</h2>
                 <p>
                   {id === 'demo'
-                    ? 'An always-live simulated match, with a new delivery approximately every three seconds.'
+                    ? 'An always-live simulated match, with a new delivery every two to three seconds.'
                     : provider?.mode === 'demo'
                       ? 'Real cricket feed is not configured.'
                       : feedError || fixtureError
@@ -930,7 +930,7 @@ export default function Home() {
                   <strong>
                     {m.teamA} <span>vs</span> {m.teamB}
                   </strong>
-                  {m.score.status === 'LIVE' && m.score.scoreAvailable !== false && (
+                  {m.id !== 'demo' && m.score.status === 'LIVE' && m.score.scoreAvailable !== false && (
                     <small className="accent">
                       {m.score.batting} {m.score.runs}/{m.score.wickets} (
                       {over(m.score.legalBalls)})

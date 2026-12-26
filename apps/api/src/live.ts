@@ -215,14 +215,14 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
           teamB: b,
           source: 'demo',
           score: initialScore(id, a, b) as unknown as Prisma.InputJsonValue,
-          nextBallAt: new Date(Date.now() + (id === 'demo' ? 2700 : BALL_INTERVAL)),
+          nextBallAt: new Date(Date.now() + (id === 'demo' ? 2000 : BALL_INTERVAL)),
         },
       });
     }
     if (isApi()) return;
-    this.timer = setInterval(() => void this.tick(), 100);
-    this.settlementTimer = setInterval(() => void this.settlePending(), 250);
-    this.publicationTimer = setInterval(() => void this.flushOutbox(), 100);
+    this.timer = setInterval(() => void this.tick(), 200);
+    this.settlementTimer = setInterval(() => void this.settlePending(), 500);
+    this.publicationTimer = setInterval(() => void this.flushOutbox(), 450);
   }
   async publishMatch(matchId: string, message: any) {
     try {
@@ -250,7 +250,7 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
   }
   async deliverDemo(id: string, force = false, actorId?: string) {
     if (id !== 'demo' && cricketMode() !== 'demo') return null;
-    return this.db.$transaction(
+    const committed = await this.db.$transaction(
       async (tx) => {
         await lockMatch(tx, id);
         const m = await tx.match.findUniqueOrThrow({ where: { id: id } });
@@ -263,7 +263,7 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
         )
           return null;
         const outcome = drawOutcome(),
-          next = new Date(Date.now() + (m.id === 'demo' ? 2700 : BALL_INTERVAL));
+          next = new Date(Date.now() + (m.id === 'demo' ? 2000 : BALL_INTERVAL));
         const score = {
           ...advance(
             { ...(m.score as unknown as Score), sequence: m.sequence },
@@ -363,6 +363,8 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
       },
       { timeout: 15000 },
     );
+    if (committed) void this.flushOutbox();
+    return committed;
   }
   // Durable outbox processing. Nothing in this path blocks the score commit or broadcast.
   async settlePending() {
@@ -451,7 +453,6 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     } finally {
       this.running = false;
     }
-    void this.flushOutbox();
   }
   async flushOutbox() {
     if (this.publishing) return;

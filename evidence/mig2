@@ -1,0 +1,56 @@
+Prisma schema loaded from apps/api/prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55432"
+
+15 migrations found in prisma/migrations
+
+Applying migration `20261222000000_initial`
+Applying migration `20261222010000_community`
+Applying migration `20261222020000_expansion`
+Applying migration `20261222030000_real_cricket`
+Applying migration `20261222040000_supabase_auth`
+Applying migration `20261223000000_admin_catalogue`
+Applying migration `20261224010000_live_practice`
+Applying migration `20261224020000_reward_images`
+Applying migration `20261224030000_points_floor`
+Applying migration `20261225000000_evaluation_contract`
+Applying migration `20261225010000_community_review`
+Applying migration `20261225020000_reward_delivery`
+Applying migration `20261225030000_community_games`
+Applying migration `20261225040000_cricket_management`
+Applying migration `20261226000000_contract_reliability`
+
+The following migration(s) have been applied:
+
+migrations/
+  └─ 20261222000000_initial/
+    └─ migration.sql
+  └─ 20261222010000_community/
+    └─ migration.sql
+  └─ 20261222020000_expansion/
+    └─ migration.sql
+  └─ 20261222030000_real_cricket/
+    └─ migration.sql
+  └─ 20261222040000_supabase_auth/
+    └─ migration.sql
+  └─ 20261223000000_admin_catalogue/
+    └─ migration.sql
+  └─ 20261224010000_live_practice/
+    └─ migration.sql
+  └─ 20261224020000_reward_images/
+    └─ migration.sql
+  └─ 20261224030000_points_floor/
+    └─ migration.sql
+  └─ 20261225000000_evaluation_contract/
+    └─ migration.sql
+  └─ 20261225010000_community_review/
+    └─ migration.sql
+  └─ 20261225020000_reward_delivery/
+    └─ migration.sql
+  └─ 20261225030000_community_games/
+    └─ migration.sql
+  └─ 20261225040000_cricket_management/
+    └─ migration.sql
+  └─ 20261226000000_contract_reliability/
+    └─ migration.sql
+      
+All migrations have been successfully applied.

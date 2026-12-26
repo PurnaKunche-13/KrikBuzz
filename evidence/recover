@@ -1,0 +1,24 @@
+{
+  seconds: 5,
+  start: 4,
+  target: 6,
+  seq: 6,
+  recovered: 2,
+  ms: 113.88467499999933
+}
+{
+  seconds: 30,
+  start: 4,
+  target: 15,
+  seq: 15,
+  recovered: 11,
+  ms: 17.675992000000406
+}
+{
+  seconds: 300,
+  start: 4,
+  target: 125,
+  seq: 125,
+  recovered: 121,
+  ms: 33.918247999972664
+}

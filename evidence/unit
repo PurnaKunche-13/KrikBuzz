@@ -1,0 +1,131 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> krikbuzz-live@0.20.0 test
+> npm run test -w @krikbuzz/api
+
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> @krikbuzz/api@0.20.0 test
+> node --import tsx --test src/*.test.ts
+
+✔ product validation requires positive integer points and nonnegative integer stock (9.721731ms)
+✔ stale catalogue edits fail rather than overwriting inventory (11.58175ms)
+✔ successful catalogue edit changes version and audits action (27.296628ms)
+✔ internal reward image references accept only immutable WebP paths, and unknown files cannot be attached (25.066617ms)
+✔ voiding a credited prediction cannot overdraw the wallet or deduct twice (72.750975ms)
+[Nest] 66  - 12/26/2026, 3:48:31 PM    WARN [CommentaryWorker] AI job deferred: e
+✔ durable commentary job retries invalid model response and completes once with 3 summary highlights (269.955733ms)
+Analyst provider HTTP 429
+✔ fixture times use IST and absent fixtures stay unknown (172.548576ms)
+✔ summary uses available totals and avoids inventing a score (0.643474ms)
+✔ AI provider success and recovery for rate limits, empty bodies and network failure (35.425371ms)
+✔ returning verified fan uses one database lookup and no write (16.133094ms)
+✔ administrator removal updates the stored role rather than trusting it (1.365364ms)
+✔ suspended user is rejected even after Google verification (1.75923ms)
+✔ allowlisted email without matching verified Google identity is not an administrator (0.81255ms)
+✔ allowlisted verified Google email is promoted on next request (0.970445ms)
+✔ explicitly configured Supabase UUID can authorize a confirmed account with missing provider verification metadata (0.979933ms)
+✔ configured subject does not bypass confirmed Google account requirement (0.927094ms)
+✔ community moderation routes custom AI keys to their own provider and queues outages (139.981346ms)
+✔ community publishes immediately, checks abuse, and author can publish/delete older entries (32.281431ms)
+✔ fan club charges once, counts the owner, caps at 20, restricts chat and permits leaving (31.231948ms)
+✔ poll counts distinct users, changes and removes votes, and enforces single/multiple options (7.14866ms)
+✔ Dream XI uses specific roster and rejects opposing team players (5.343824ms)
+✔ admin publishes quiz, user cannot see answer or answer twice, new quiz replaces previous (2.050064ms)
+✔ contract over buckets and adjacent points, no negative or wallet credits (12.872294ms)
+✔ extra closes current market without advancing legal balls; next over and game reopen correctly (5.280265ms)
+✔ grounded answers and limited commentary (15.974084ms)
+✔ email hashes and signed expiry token reject tampering (1323.331474ms)
+✔ model output must be one of allowed choices; AI moderation blocks on classifier decision (147.146614ms)
+✔ grounded boundary counts, previous ball and prompt-injection refusal (1.070853ms)
+✔ valid entry is scoped to registered eligible players; original player identities are retained (4.583132ms)
+✔ event rules reject impossible selection limits and invalid dates (6.944088ms)
+✔ deadline closes entries exactly at cutoff and allows scoring only when locked or expired (0.330168ms)
+✔ delivery estimate uses Indian calendar day + 10, including month and year rollover (4.25116ms)
+✔ checkout rejects missing delivery information, invalid phone and invalid Indian PIN (12.035899ms)
+✔ shipment stages advance in sequence, preserve timestamps and reject stale writes (4.153659ms)
+✔ extras do not count as legal balls (9.773949ms)
+✔ chase, completion, rollover preserve sequence (5.846093ms)
+✔ wickets and points (1.359121ms)
+✔ random boundary and salted passwords (1074.153223ms)
+✔ v15 rewards and no loss (1.731308ms)
+✔ serialized restart continues sequence and partial chase over counts extras (1.497591ms)
+✔ push schema rejects invalid overs, mismatched teams and missing totals (76.280638ms)
+✔ authorized push publishes score and ball before persistence, rejects other matches (41.907181ms)
+✔ Google mapping accepts only explicit provider IDs (16.763409ms)
+✔ Google score preserves supplied innings string and rejects mismatch (2.215804ms)
+✔ HTTP headline uses only the Redis snapshot, with account-independent cache (3.463719ms)
+✔ bye is not a dot; wide is not a legal delivery (30.297684ms)
+✔ groups an over and reconciles official totals; tracks all seven deliveries (57.505483ms)
+✔ incomplete delivery feed does not fabricate running score (3.947301ms)
+✔ extras components support official fours and sixes without ball feed (58.63972ms)
+✔ 1800/hour uses a 2500ms active cadence with detail headroom; idle slows down (6.552013ms)
+✔ configured minimum is preserved, including deployed 10-second override (0.277329ms)
+✔ low quotas lengthen cadence rather than overspending (4.94072ms)
+✔ real-match practice confirmation, duplicate lock, settlement, replay and correction using transaction doubles (40.067682ms)
+✔ waits for the third delivery, including illegal deliveries (4.427972ms)
+✔ changed prefix or unknown result is void; short snapshots wait (0.58855ms)
+✔ rejects duplicate and missing legal delivery records (0.833559ms)
+✔ entries only during active play (0.570587ms)
+✔ penalty is capped by available points and does not create future debt (4.57111ms)
+✔ zero and partial balances, negative penalty and credit (0.512499ms)
+✔ correction replaces one result rather than double-crediting and recomputes later floors (0.910102ms)
+✔ wallet query is account-scoped and ordered by stable first settlement (0.832357ms)
+✔ redemption is replayed before subsequent wrong predictions (0.458738ms)
+✔ published Dream XI awards are redeemable practice points and respect wallet chronology (0.234879ms)
+[Nest] 406  - 12/26/2026, 3:48:45 PM    WARN [SportmonksService] Cricket provider livescores HTTP 401 — Check the cricket API token
+[Nest] 406  - 12/26/2026, 3:48:45 PM    WARN [SportmonksService] Cricket provider livescores HTTP 403 — Check cricket subscription and endpoint access
+[Nest] 406  - 12/26/2026, 3:48:45 PM    WARN [SportmonksService] Cricket provider livescores HTTP 429 — Provider rate limit reached
+[Nest] 406  - 12/26/2026, 3:48:45 PM    WARN [SportmonksService] Fixture pagination limit reached; results may be incomplete
+[Nest] 406  - 12/26/2026, 3:48:45 PM    WARN [SportmonksService] Fixture schedule sync: Cricket provider fixtures HTTP 400 — Request parameters rejected
+[Nest] 406  - 12/26/2026, 3:48:45 PM    WARN [SportmonksService] Cricket provider fixture HTTP 400 — Request parameters rejected
+[Nest] 406  - 12/26/2026, 3:48:45 PM    WARN [SportmonksService] Cricket provider fixtures HTTP 400 — Provider rate limit reached
+[Nest] 406  - 12/26/2026, 3:48:45 PM    WARN [SportmonksService] Cricket provider fixtures HTTP 400 — Check the cricket API token
+[Nest] 406  - 12/26/2026, 3:48:45 PM    WARN [SportmonksService] Cricket provider fixtures HTTP 400 — Check cricket subscription and endpoint access
+✔ explicit not-started, postponed and final statuses override live coverage flag (3.700841ms)
+✔ HTTP 400 recovers with core live includes and remembers them (10.338284ms)
+✔ rejected live endpoint uses real fixture totals, does not mark upcoming as live, and avoids constant probes (14.70457ms)
+✔ empty fallback is successful only after a real valid provider response (10.639717ms)
+✔ auth and rate-limit errors never trigger fallback or claim recovery (11.37305ms)
+✔ fallback pagination failure does not mark feed connected or clear earlier live data (4.417912ms)
+✔ provider errors safely classify reasons and honor seconds or date retry-after (2.645989ms)
+✔ fallback live requests count against the global budget, not the archive allocation (0.444962ms)
+✔ fixture-detail fallback keeps the headline advancing and enriches without rewinding newer scores (5.791741ms)
+✔ HTTP 429 is respected globally and credentials never appear in public messages (13.789238ms)
+✔ a failed schedule refresh stays visible until a retry succeeds (4.200316ms)
+✔ targeted fallback rotates live fixtures without falsely dropping the others (8.520364ms)
+✔ first-innings toss establishes batting and bowling even before runs exist (5.189545ms)
+✔ second innings without a new runs row does not promote first innings totals (0.574515ms)
+✔ fixture discovery retries with essential relations and remembers the accepted request (1.627374ms)
+✔ a rejected discovery scan does not stop verified direct fixture updates (3.850911ms)
+✔ cold restart uses persisted live IDs as candidates, never as fresh scores (1.161362ms)
+✔ if all provider requests reject, no success or fabricated scores are reported (1.999789ms)
+✔ short date discovery can recover an actual live match without claiming full discovery (1.059752ms)
+✔ split detail requests recover balls and scorecard after large include fails (0.741447ms)
+✔ split detail does not merge balls into a different score snapshot (0.43329ms)
+✔ a quota or invalid token reported as HTTP 400 does not trigger parameter retries (2.184856ms)
+✔ creates a 640 × 640 WebP without cropping a wide product (439.230118ms)
+✔ JPEG portrait and small PNG normalize to the same dimensions (488.981199ms)
+✔ rejects corrupted, oversized, SVG and over-pixel-limit uploads (1106.775624ms)
+✔ stores immutable WebP in existing database and deduplicates identical images; public route serves safe cached binary (544.996695ms)
+✔ database errors explain required migration instead of asking for storage key (737.807721ms)
+✔ simultaneous public reads share work and failures are evicted (4.959345ms)
+✔ split roles fail closed on incomplete config (0.525803ms)
+✔ API shares worker status and queues one card per fixture (1.077435ms)
+✔ rejoining an existing fixture leaves stale rooms and fetches latest after join (0.666215ms)
+✔ combined trial runs both the web API and cricket feed with complete settings (0.437939ms)
+✔ headline continues while a detail request hangs and ignores its stale answer (85.095861ms)
+✔ background calls cannot spend the live reservation (19.00385ms)
+✔ isolates batting and bowling by innings and computes dot counts (45.024523ms)
+✔ partial delivery records withhold dot totals but keep player boundaries (8.209914ms)
+✔ missing fields remain unavailable rather than fabricated zero (3.113643ms)
+✔ settlement credits correct predictions, deducts wrong picks, ignores other deliveries and replay (4.306303ms)
+✔ incorrect settlement clips to zero and later correct picks do not pay old debt (0.810556ms)
+ℹ tests 102
+ℹ suites 0
+ℹ pass 102
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 29912.472621

@@ -1,0 +1,6 @@
+    PID %CPU   RSS COMMAND
+     20  0.1 28464 postgres
+     21  1.3  5088 redis-server
+    102  8.6 226616 MainThread
+    103  5.3 120584 MainThread
+    769 22.7 105344 MainThread

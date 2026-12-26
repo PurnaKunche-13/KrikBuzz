@@ -1,0 +1,28 @@
+from playwright.sync_api import sync_playwright
+import sys,os
+with sync_playwright() as pw:
+ browser=pw.chromium.launch(executable_path=os.getenv('CHROME','/usr/bin/chromium'),args=['--no-sandbox','--disable-dev-shm-usage'])
+ context=browser.new_context()
+ page=context.new_page()
+ page.on('pageerror',lambda e:print('error',e))
+ page.on('response',lambda r:print('HTTP',r.status,r.url) if r.status>=400 else None)
+ page.goto(sys.argv[1])
+ page.wait_for_timeout(4000)
+ print(page.locator('body').inner_text()[:900])
+ for width in [320,390,768,1280,1600]:
+  page.set_viewport_size({'width':width,'height':820})
+  page.wait_for_timeout(350)
+  print(width,page.evaluate('document.documentElement.scrollWidth'))
+ page.locator('.demo-centre input').last.fill('What is the current score?')
+ page.get_by_role('button',name='Ask',exact=True).click()
+ page.wait_for_timeout(1000)
+ print(page.locator('.demo-centre').inner_text()[-500:])
+ page.evaluate('navigator.serviceWorker.ready.then(()=>true)')
+ context.set_offline(True)
+ page.reload(wait_until='domcontentloaded')
+ page.wait_for_timeout(1500)
+ print('cached',page.locator('.demo-score').inner_text(timeout=5000))
+ context.set_offline(False)
+ page.wait_for_timeout(5000)
+ print('online',page.locator('.demo-centre .livebadge').inner_text())
+ browser.close()
