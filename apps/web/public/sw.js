@@ -1,4 +1,4 @@
-const CACHE = 'krikbuzz-shell-evaluator-focus-1';
+const CACHE = 'krikbuzz-shell-v0.19.0';
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches
@@ -74,7 +74,7 @@ self.addEventListener('push', (e) => {
     self.registration.showNotification(data.title, {
       body: data.body,
       icon: '/icon.svg',
-      tag: data.tag || 'krikbuzz-cricket',
+      tag: 'krikbuzz-cricket',
     }),
   );
 });

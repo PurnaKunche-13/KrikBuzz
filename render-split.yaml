@@ -24,7 +24,7 @@ services:
       - key: KB_ROLE
         value: api
       - key: CRICKET_DATA_MODE
-        value: demo
+        value: real
       - key: REDIS_URL
         fromService:
           type: keyvalue
@@ -37,7 +37,7 @@ services:
       - key: SUPABASE_PUBLISHABLE_KEY
         sync: false
       - key: AUTH_JWT_SECRET
-        sync: false
+        generateValue: true
       - key: ADMIN_EMAILS
         sync: false
       - key: WEB_ORIGINS
@@ -59,7 +59,7 @@ services:
       - key: KB_ROLE
         value: worker
       - key: CRICKET_DATA_MODE
-        value: demo
+        value: real
       - key: REDIS_URL
         fromService:
           type: keyvalue

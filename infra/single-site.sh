@@ -1,19 +1,14 @@
 #!/bin/sh
-echo "Krikbuzz v0.20.0 combined startup: web + API + feed"
+echo "Krikbuzz v0.19.0 combined startup: web + API + feed"
 set -eu
 # Production launcher for a single Docker instance. Never run several local Redis copies as a cluster.
-export KB_SINGLE_SITE=true KB_ROLE=combined CRICKET_DATA_MODE=demo NODE_ENV=production
+export KB_SINGLE_SITE=true KB_ROLE=combined CRICKET_DATA_MODE="${CRICKET_DATA_MODE:-real}" NODE_ENV=production
 export PORT="${PORT:-10000}"
 export SUPABASE_URL="${SUPABASE_URL:-${NEXT_PUBLIC_SUPABASE_URL:-}}"
 export SUPABASE_PUBLISHABLE_KEY="${SUPABASE_PUBLISHABLE_KEY:-${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}}"
 export WEB_ORIGINS="${RENDER_EXTERNAL_URL:-${WEB_ORIGINS:-}}"
 export WEB_ORIGINS="${WEB_ORIGINS%/}"
 if [ -n "${ADDITIONAL_WEB_ORIGINS:-}" ]; then export WEB_ORIGINS="$WEB_ORIGINS,$ADDITIONAL_WEB_ORIGINS"; fi
-# Fail before starting Redis or migrating if the existing service lacks its signing key.
-if [ -z "${AUTH_JWT_SECRET:-}" ] || [ "${#AUTH_JWT_SECRET}" -lt 32 ]; then
- echo "Configure a stable AUTH_JWT_SECRET (32+ characters) in Render Environment; see RENDER-RECOVERY.md" >&2
- exit 1
-fi
 cd /app/apps/api
 if [ ! -f ../web/.next/BUILD_ID ]; then echo "Missing production website build" >&2; exit 1; fi
 if [ -z "${REDIS_URL:-}" ]; then
@@ -27,6 +22,5 @@ if [ -z "${REDIS_URL:-}" ]; then
  done
 fi
 node -e 'require("./dist/runtime").checkConfig(process.env)'
-node -e 'const Redis=require("ioredis"); const r=new Redis(process.env.REDIS_URL,{connectTimeout:5000,commandTimeout:5000,maxRetriesPerRequest:0,retryStrategy:()=>null}); r.on("error",()=>{}); r.ping().then(v=>{if(v!=="PONG")throw Error("Redis ping failed");}).catch(()=>{console.error("Redis startup check failed");process.exitCode=1;}).finally(()=>r.disconnect())'
 ../../node_modules/.bin/prisma migrate deploy
 exec node dist/main.js

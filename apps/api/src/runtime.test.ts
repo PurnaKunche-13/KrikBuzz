@@ -26,12 +26,11 @@ test('split roles fail closed on incomplete config', () => {
   };
   checkConfig({});
   assert.throws(() => checkConfig({ RENDER: 'true' }));
-  checkConfig({ ...common, KB_ROLE: 'worker' });
+  assert.throws(() => checkConfig({ ...common, KB_ROLE: 'worker' }));
   checkConfig({ ...common, KB_ROLE: 'worker', SPORTMONKS_API_TOKEN: 'test' });
   const api = {
     ...common,
     KB_ROLE: 'api',
-    AUTH_JWT_SECRET: 'test-only-32-characters-minimum-secret',
     SUPABASE_URL: 'https://test.invalid',
     SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
     ADMIN_EMAILS: 'admin@test.invalid',
@@ -84,7 +83,6 @@ test('combined trial runs both the web API and cricket feed with complete settin
   const env = {
     RENDER: 'true',
     KB_ROLE: 'combined',
-    AUTH_JWT_SECRET: 'test-only-32-characters-minimum-secret',
     CRICKET_DATA_MODE: 'real',
     DATABASE_URL: 'postgresql://test/db',
     REDIS_URL: 'redis://test',
@@ -97,7 +95,8 @@ test('combined trial runs both the web API and cricket feed with complete settin
   checkConfig(env);
   for (const key of [
     'WEB_ORIGINS',
-    'AUTH_JWT_SECRET',
+    'ADMIN_EMAILS',
+    'SPORTMONKS_API_TOKEN',
     'REDIS_URL',
     'DATABASE_URL',
     'SUPABASE_URL',

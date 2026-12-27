@@ -1,4 +1,4 @@
-import { sourceFor } from './data-mode';
+import { matchSource } from './data-mode';
 import {
   Controller,
   Get,
@@ -16,8 +16,8 @@ import { z } from 'zod';
 import { Db, lockMatch, lockUser } from './db';
 import { AuthGuard, AuthRequest, Roles } from './auth';
 import { LiveService } from './live';
-import { buckets, predictionMarket } from './contract-rules';
-import { groundedAnswer, moderateMatchChat, factualHighlights } from './contract-ai';
+import { buckets, nextOver } from './contract-rules';
+import { groundedAnswer, moderateMatchChat, inningsHighlights } from './contract-ai';
 import { parse, uniqueError } from './security';
 import { PublicReads } from './runtime';
 import { MAX_BALLS } from './engine';
@@ -29,9 +29,8 @@ export class MatchContractController {
     private live: LiveService,
   ) {}
   private async match(id: string) {
-    if (id !== 'demo') throw new NotFoundException('Match not found');
     const m = await this.db.match.findUnique({ where: { id } });
-    if (!m || m.source !== sourceFor(id)) throw new NotFoundException('Match not found');
+    if (!m || m.source !== matchSource()) throw new NotFoundException('Match not found');
     return m;
   }
   @Get(':id/predictions') @UseGuards(AuthGuard) async picks(
@@ -39,19 +38,17 @@ export class MatchContractController {
     @Req() req: AuthRequest,
   ) {
     const m = await this.match(id);
-    const target = predictionMarket(m.score as unknown as Score);
     return {
       market: {
-        ...target,
+        ...nextOver(m.score as unknown as Score),
         open:
           m.source === 'demo' &&
           !m.paused &&
           !m.completedAt &&
           (!m.startsAt || m.startsAt.getTime() <= Date.now()) &&
-          (!target.startsNextDelivery || m.nextBallAt.getTime() > Date.now()) &&
-          target.open,
-        deadline: target.startsNextDelivery ? m.nextBallAt : null,
-        serverTime: Date.now(),
+          m.nextBallAt.getTime() > Date.now() &&
+          nextOver(m.score as unknown as Score).open,
+        deadline: m.nextBallAt,
       },
       predictions: await this.db.matchOverPick.findMany({
         where: { matchId: id, userId: req.user.id },
@@ -77,16 +74,16 @@ export class MatchContractController {
       return await this.db.$transaction(async (tx) => {
         await lockMatch(tx, id);
         const m = await tx.match.findUnique({ where: { id } });
-        if (!m || m.source !== sourceFor(id))
+        if (!m || m.source !== matchSource())
           throw new NotFoundException('Match not found');
         if (m.source !== 'demo')
           throw new ConflictException('Real match requires a verified cutoff');
-        const target = predictionMarket(m.score as unknown as Score);
+        const target = nextOver(m.score as unknown as Score);
         if (
           m.paused ||
           m.completedAt ||
           (m.startsAt && m.startsAt.getTime() > Date.now()) ||
-          (target.startsNextDelivery && m.nextBallAt.getTime() <= Date.now()) ||
+          m.nextBallAt.getTime() <= Date.now() ||
           !target.open ||
           p.innings !== target.innings ||
           (p.over === 0 ? 1 : p.over) !== target.over
@@ -107,31 +104,28 @@ export class MatchContractController {
       uniqueError(e);
     }
   }
-  private rankingReads = new PublicReads(256);
   @Get(':id/leaderboard') async leaderboard(@Param('id') id: string) {
-    return this.rankingReads.read('leaderboard:' + id, 100, async () => {
-      await this.match(id);
-      const rows = await this.db.matchOverPick.groupBy({
-        by: ['userId'],
-        where: { matchId: id, points: { not: null } },
-        _sum: { points: true },
-        _count: { _all: true },
-        orderBy: [{ _sum: { points: 'desc' } }, { userId: 'asc' }],
-        take: 100,
-      });
-      const users = await this.db.user.findMany({
-        where: { id: { in: rows.map((r) => r.userId) } },
-        select: { id: true, name: true },
-      });
-      const names = new Map(users.map((u) => [u.id, u.name]));
-      return rows.map((r, i) => ({
-        rank: i + 1,
-        userId: r.userId,
-        name: names.get(r.userId) || 'Fan',
-        points: r._sum.points || 0,
-        predictions: r._count._all,
-      }));
+    await this.match(id);
+    const rows = await this.db.matchOverPick.groupBy({
+      by: ['userId'],
+      where: { matchId: id, points: { not: null } },
+      _sum: { points: true },
+      _count: { _all: true },
+      orderBy: [{ _sum: { points: 'desc' } }, { userId: 'asc' }],
+      take: 100,
     });
+    const users = await this.db.user.findMany({
+      where: { id: { in: rows.map((r) => r.userId) } },
+      select: { id: true, name: true },
+    });
+    const names = new Map(users.map((u) => [u.id, u.name]));
+    return rows.map((r, i) => ({
+      rank: i + 1,
+      userId: r.userId,
+      name: names.get(r.userId) || 'Fan',
+      points: r._sum.points || 0,
+      predictions: r._count._all,
+    }));
   }
   @Get(':id/chat') async history(@Param('id') id: string) {
     await this.match(id);
@@ -189,12 +183,8 @@ export class MatchContractController {
       return s.status === 'COMPLETE' || s.legalBalls >= MAX_BALLS || s.wickets >= 10;
     });
     if (!last) return { highlights: [], source: 'Waiting for an innings to finish' };
-    const job = await this.db.contractAIJob.findUnique({ where: { eventId: last.id } });
-    return (
-      job?.summary ?? {
-        highlights: factualHighlights(last.score as unknown as Score),
-        source: 'Stored scorecard highlights (AI pending/unavailable)',
-      }
+    return this.summaries.read('summary:' + last.id, 3600000, () =>
+      inningsHighlights(last.score as unknown as Score),
     );
   }
   @Post(':id/ask') async ask(@Param('id') id: string, @Body() body: unknown) {

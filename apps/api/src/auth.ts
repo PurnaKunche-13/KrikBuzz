@@ -93,26 +93,14 @@ export class AuthService {
         );
       return;
     }
-    try {
-      await this.db.user.create({
-        data: {
-          email,
-          name: 'Match administrator',
-          role: 'ADMIN',
-          passwordHash: await hashEmailPassword(password),
-        },
-      });
-    } catch (e) {
-      if ((e as any)?.code !== 'P2002') throw e;
-      const other = await this.db.user.findUnique({ where: { email } });
-      if (
-        !other ||
-        other.authSubject ||
-        other.role !== 'ADMIN' ||
-        !(await checkEmailPassword(password, other.passwordHash))
-      )
-        throw Error('Admin provisioning collision');
-    }
+    await this.db.user.create({
+      data: {
+        email,
+        name: 'Match administrator',
+        role: 'ADMIN',
+        passwordHash: await hashEmailPassword(password),
+      },
+    });
   }
   async signup(p: { email: string; password: string; name: string }) {
     const email = p.email.toLowerCase();
@@ -152,7 +140,7 @@ export class AuthService {
     const { id, email, name, role, points } = row;
     return {
       token: issueEmailToken(id),
-      user: { id, email, name, role, points },
+      user: await this.publicProfile({ id, email, name, role, points }),
     };
   }
   async authenticate(auth?: string) {
@@ -171,7 +159,8 @@ export class AuthService {
     }
     const url = process.env.SUPABASE_URL,
       key = process.env.SUPABASE_PUBLISHABLE_KEY;
-    if (!url || !key) throw new UnauthorizedException('Invalid token');
+    if (!url || !key)
+      throw new ServiceUnavailableException('Supabase authentication is not configured');
     let response: Response;
     try {
       response = await fetch(url.replace(/\/$/, '') + '/auth/v1/user', {

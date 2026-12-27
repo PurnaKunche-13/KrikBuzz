@@ -6,12 +6,23 @@ import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { NativeHub } from './native-hub';
 import { MatchContractController } from './match-contract';
 import { Db } from './db';
+import { RewardImageController } from './reward-image';
 import { AuthService, AuthController, AuthGuard } from './auth';
 import { LiveService, LiveGateway, MatchController } from './live';
+import {
+  AdminController,
+  PredictionController,
+  LeaderboardController,
+  RewardsController,
+  PlatformController,
+} from './fans';
 import { checkConfig, isWorker, ownWorker, PublicReads } from './runtime';
+import { cricketMode } from './data-mode';
 
 import { FastScoreService } from './fast-score';
-import { SportmonksService } from './sportmonks';
+import { SportmonksService, CricketDataController } from './sportmonks';
+import { CommunityController } from './community';
+import { CricketController, CricketAdminController } from './cricket-management';
 import { CommentaryController, CommentaryWorker } from './ai-commentary';
 import { NotificationController, NotificationWorker } from './notifications';
 @Controller()
@@ -21,20 +32,13 @@ class Health {
     private db: Db,
     private fast: FastScoreService,
   ) {}
-  @Get('clock') async clock() {
-    // BallEvent.createdAt uses the database clock. Calibrate against that source.
-    const rows = await this.db.$queryRaw<
-      { ms: bigint }[]
-    >`SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint AS ms`;
-    return { serverTime: Number(rows[0].ms) };
-  }
   @Get('health') health() {
     return this.reads.read('health', 1000, async () => {
       try {
         await Promise.all([this.db.$queryRaw`SELECT 1`, this.fast.ping()]);
         return {
           status: 'ok',
-          release: '0.20.0',
+          release: '0.19.0',
           deployment: process.env.KB_SINGLE_SITE === 'true' ? 'combined' : 'api',
         };
       } catch {
@@ -45,7 +49,24 @@ class Health {
 }
 @Module({
   imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 300 }])],
-  controllers: [Health, AuthController, MatchController, MatchContractController, CommentaryController, NotificationController],
+  controllers: [
+    RewardImageController,
+    CricketDataController,
+    CommentaryController,
+    NotificationController,
+    CommunityController,
+    CricketController,
+    CricketAdminController,
+    Health,
+    AuthController,
+    MatchController,
+    MatchContractController,
+    PredictionController,
+    LeaderboardController,
+    RewardsController,
+    PlatformController,
+    AdminController,
+  ],
   providers: [
     FastScoreService,
     SportmonksService,
@@ -62,8 +83,6 @@ class Health {
 })
 class AppModule {}
 async function main() {
-  process.env.CRICKET_DATA_MODE = 'demo';
-  process.env.KB_EXTRA_SIMULATORS = 'false';
   checkConfig(process.env);
   if (isWorker()) {
     const release = await ownWorker(process.env.REDIS_URL!);
@@ -83,8 +102,7 @@ async function main() {
     await NestFactory.create<import('@nestjs/platform-express').NestExpressApplication>(
       AppModule,
     );
-  if (process.env.RENDER || process.env.KB_TRUST_PROXY === 'true')
-    app.set('trust proxy', 1);
+  if (process.env.RENDER) app.set('trust proxy', 1);
   app.useBodyParser('json', { limit: '4mb' });
   app.enableCors({
     origin: (process.env.WEB_ORIGINS || 'http://localhost:3000')
@@ -101,6 +119,24 @@ async function main() {
     });
   const db = app.get(Db);
   await app.get(AuthService).provisionAdmin();
+  if (cricketMode() === 'demo')
+    for (const reward of [
+      {
+        id: 'demo-jersey',
+        name: 'Krikbuzz Jersey',
+        description: 'Demo catalogue item • fulfillment is manual',
+        cost: 100,
+        stock: 20,
+      },
+      {
+        id: 'demo-cap',
+        name: 'Cricket Cap',
+        description: 'Demo catalogue item • fulfillment is manual',
+        cost: 50,
+        stock: 30,
+      },
+    ])
+      await db.reward.upsert({ where: { id: reward.id }, create: reward, update: {} });
   await app.init();
   app.get(NativeHub).attach(app.getHttpServer());
   await app.listen(Number(process.env.PORT || 4000), '0.0.0.0');
