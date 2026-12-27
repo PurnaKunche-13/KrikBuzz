@@ -1,0 +1,55 @@
+Ramp: 0/100000 subscriptions acknowledged
+Ramp: 3584/100000 subscriptions acknowledged
+Ramp: 5120/100000 subscriptions acknowledged
+Ramp: 5120/100000 subscriptions acknowledged
+Ramp: 5120/100000 subscriptions acknowledged
+Ramp: 11264/100000 subscriptions acknowledged
+Ramp: 11264/100000 subscriptions acknowledged
+Ramp: 15360/100000 subscriptions acknowledged
+Ramp: 21504/100000 subscriptions acknowledged
+Ramp: 25600/100000 subscriptions acknowledged
+Ramp: 25600/100000 subscriptions acknowledged
+Ramp: 25600/100000 subscriptions acknowledged
+Ramp: 25600/100000 subscriptions acknowledged
+Ramp: 25600/100000 subscriptions acknowledged
+Ramp: 25600/100000 subscriptions acknowledged
+Ramp: 25600/100000 subscriptions acknowledged
+Ramp: 29696/100000 subscriptions acknowledged
+Ramp: 46080/100000 subscriptions acknowledged
+Ramp: 46080/100000 subscriptions acknowledged
+Ramp: 46080/100000 subscriptions acknowledged
+Ramp: 46080/100000 subscriptions acknowledged
+Ramp: 46080/100000 subscriptions acknowledged
+Ramp: 52224/100000 subscriptions acknowledged
+Ramp: 66560/100000 subscriptions acknowledged
+Ramp: 66560/100000 subscriptions acknowledged
+Ramp: 66560/100000 subscriptions acknowledged
+Ramp: 70656/100000 subscriptions acknowledged
+Ramp: 70656/100000 subscriptions acknowledged
+Ramp: 76800/100000 subscriptions acknowledged
+Ramp: 82944/100000 subscriptions acknowledged
+Ramp: 88336/100000 subscriptions acknowledged
+Ramp: 88336/100000 subscriptions acknowledged
+Ramp: 93520/100000 subscriptions acknowledged
+Ramp: 98704/100000 subscriptions acknowledged
+All 100000 real clients simultaneously connected and subscribed.
+Round 1/10 100000/100000 received; max 6992ms
+Round 2/10 100000/100000 received; max 15505ms
+Round 3/10 100000/100000 received; max 1078ms
+Round 4/10 100000/100000 received; max 3914ms
+Round 5/10 100000/100000 received; max 2791ms
+Round 6/10 100000/100000 received; max 3180ms
+Round 7/10 100000/100000 received; max 3404ms
+Round 8/10 100000/100000 received; max 4694ms
+Round 9/10 100000/100000 received; max 3504ms
+Round 10/10 100000/100000 received; max 4712ms
+{
+  "passed": false,
+  "received": 1000000,
+  "p50Ms": 1893,
+  "p95Ms": 11958,
+  "p99Ms": 14816,
+  "maximumMs": 15505,
+  "atOrAbove1000Ms": 702933
+}
+Report saved: /workspace/scratch/af3400c2ab19/project/docs/benchmarks/score-load-100000.json

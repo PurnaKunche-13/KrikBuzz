@@ -1,5 +1,5 @@
 # Feature tracker — v0.2.0 (source-only release)
-Status describes source implementation added or carried forward. No build, runtime, integration or load testing was performed on this release, at the user's request. “Added” does not mean verified or production ready.
+The table originated in the historical v0.2.0 source-only release and is retained as a 42-feature scope tracker, not a claim of full production readiness. See [validation history](VALIDATION.md) and [latest local gateway load evidence](LOAD-TEST.md) for measured results.
 
 | # | Approved feature | Source implementation and limitations |
 |---|---|---|
@@ -104,3 +104,7 @@ All 42 feature areas and the existing reward store are retained. Feature 39/42: 
 ## v0.19.4 administrator credentials
 
 All 42 entries and the reward store remain unchanged. Local admin provisioning now supports environment-driven password synchronization and session revocation, with a shared password visibility toggle for admin/fan sign-in.
+
+## v0.19.4 local gateway performance evidence
+
+Feature 41: 100,000 actual concurrent Socket.IO spectator connections across ten local NestJS gateway processes; all 1,000,000 test score messages arrived in order without duplicate or disconnect errors. The strict sub-second receive gate was missed (P95 11,958 ms, maximum 15,505 ms). This is an isolated score transport benchmark, not verification of real provider delay, full social/AI workloads, production traffic or the million-viewer target. All 42 rows and the reward store are retained.

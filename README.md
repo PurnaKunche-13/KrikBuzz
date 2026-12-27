@@ -1,5 +1,49 @@
 # Krikbuzz Live — v0.19.4
 
+Original cricket social networking platform with live scores, AI match intelligence, prediction games, fan communities, and a points-based reward store.
+
+## Performance validation — 100,000 connected spectators
+
+**Verified local transport capacity: 100,000 simultaneous WebSocket connections with all 1,000,000 score deliveries received, without duplicate, gap or disconnect errors. The strict sub-second target at that audience size was NOT met.**
+
+The benchmark exercised the actual compiled NestJS Socket.IO score gateway across ten local gateway processes, using a 1,115–1,117 byte synthetic headline, ten ordered revisions, real TCP/WebSocket connections and server-verified subscriptions. Each client belonged to both the match and score-list rooms; no audience was represented by an in-memory counter.
+
+| Concurrent WebSocket clients | Gateway processes | Score deliveries | P50 | P95 | P99 | Max | All receipts <1s | Evidence |
+|---:|---:|---:|---:|---:|---:|---:|:---:|---|
+| 1,000 | 1 | 3,000/3,000 | 49 ms | 268 ms | 287 ms | 294 ms | PASS | [JSON](docs/benchmarks/pilot-1000.json) |
+| 20,000 | 4 | 60,000/60,000 | 619 ms | 1,286 ms | 1,434 ms | 1,528 ms | NOT MET | [JSON](docs/benchmarks/pilot-20000.json) |
+| 100,000 | 10 | 1,000,000/1,000,000 | 1,893 ms | 11,958 ms | 14,816 ms | 15,505 ms | NOT MET | [JSON](docs/benchmarks/score-load-100000.json) |
+
+- **100,000** independent clients at the initial and final barriers (10,000 per gateway).
+- **1,000,000 / 1,000,000** exact, in-order score receipts; 0 protocol, ordering, payload or disconnect errors.
+- **297,067 (29.71%)** receipts below one second; **702,933** at or above one second. Best of ten rounds: P95 916 ms, maximum 1,078 ms; this is not the aggregate result.
+- Local Linux x64 environment reporting 9 available logical CPUs, 9.73 GiB RAM, Node v24.24.0, Python 3.12.16, Socket.IO 4.8.4. At the final barrier, total gateway-process RSS was 6.25 GiB. Test ramp 181.4s, total 236.9s.
+- A three-second publication interval was requested; actual successive dispatch intervals ranged from 1.083s to 15.507s. The run therefore does **not** demonstrate sustained three-second cadence at 100k.
+
+**Reproduce and inspect:** [full benchmark methodology](docs/LOAD-TEST.md), [machine-generated 100k results](docs/benchmarks/score-load-100000.json), [raw run transcript](docs/benchmarks/score-load-100000.txt), and [independent histogram/source verification](tests/load/check-score-report.cjs).
+
+```bash
+npm ci
+npm run build -w @krikbuzz/api
+npm run test:score-load -- --clients 1000 --shards 1 --updates 3
+# Full-scale local benchmark (dedicated Linux/WSL2 host; sufficient resources):
+npm run test:score-load -- --clients 100000 --shards 10 --updates 10 --interval-ms 3000 --batch 512 --timeout-ms 900000 --out docs/benchmarks/score-load-100000-reproduction.json
+npm run check:score-load -- --allow-missed-latency
+```
+
+The last command independently verifies counts, raw histograms, reported percentile values and source hashes **while explicitly reporting a missed latency target**. Omit the flag for a strict latency gate (nonzero exit on the recorded result). The local benchmark substitutes parent-process IPC for Redis, an isolated match lookup for PostgreSQL, and excludes real provider delay, TLS, internet latency, the browser, authenticated accounts, chat/AI traffic and predictions. It is not a whole-system stress test or a claim that the free Render instance supports this audience.
+
+### Architecture and AI
+
+- **Live score lane:** Sportmonks or trusted feed adapter → normalized score snapshot → atomic Redis cache and publish → horizontally replicated NestJS gateways → match rooms and WebSocket clients.
+- **Durable event lane:** PostgreSQL sequences and transactional outbox → Redis distribution → REST/native WebSocket replay on reconnection. The always-running labelled simulator supports offline development and gated fallback.
+- **AI match Q&A:** verified match statistics, constrained intent classification and deterministic grounded responses, with an honest fallback when the configured model is unavailable.
+- **AI commentary:** immediate fact-based ball line and optional asynchronous model selection from verified commentary candidates.
+- **AI chat moderation:** local severe-abuse filtering and configured model classification; blocked messages are not published. Configured provider credentials are needed for external model functions.
+- Client subscription fan-out and score processing are separate from AI provider calls. The local HTTP contract tests exercise grounded Q&A, moderation, commentary-related rules, authorization, simulator sequencing and replay, not actual LLM throughput.
+
+The ten local processes are a tested **connection topology**, not a production deployment or sizing recommendation. Dedicated gateway hosts, shared Redis, pool/egress budgeting, multiple-match, reconnect, soak and failover tests are needed for a defensible 100k deployment and sub-second SLO. One-million concurrent users remain an engineering target. See [production architecture](docs/PRODUCTION.md) and [Render scaling guidance](docs/RENDER.md).
+
 **v0.19.4:** The password visibility toggle is available on fan and admin email forms. Server-side startup creates the configured local administrator or synchronizes the password for an existing unsuspended local administrator. See [administrator setup](docs/ADMIN-SETUP.md). No new database migration is needed.
 
 **v0.19.3:** The admin control centre now supports administrator email/password sign-in directly at /admin alongside Google OAuth. Existing account roles and password hashes are preserved; no migration is required.
@@ -10,7 +54,7 @@
 
 **Existing Render website** — Follow [START-HERE.md](START-HERE.md) for one Docker service. The split-service options below are alternatives.
 
-Original cricket social networking platform based on the 42-feature master brief. This is a development source release.
+Built from the 42-feature master brief. This is a development source release with reproducible transport benchmarks.
 
 **v0.19.0:** Database-backed cricket tournament/season/team/player catalogue, historical squad memberships, six cricket management admin sections, published Dream XI events, validated submissions and redeemable practice-point awards. Includes 34 initial tournaments and an additive Prisma migration. See [Cricket management setup](docs/CRICKET-MANAGEMENT.md).
 
@@ -59,7 +103,7 @@ For Linux/macOS use ./setup.sh and ./run-app.sh after configuring .env.
 - Separate administrator route: add reward items, fixed integer points prices, stock, enable/disable, edit catalogue, manage redemption orders, user/community/prediction controls and audit.
 - Points-only reward store with transactional stock and point deduction and stored price at purchase. No cash purchases. Physical fulfillment remains manual.
 - The remaining 42 approved areas are retained with differing completion levels. See [feature tracker](docs/FEATURES.md).
-- Explicit simulator mode is retained for development only; real mode never substitutes simulation for unavailable data. Real-match practice predictions are available when a coherent delivery feed exists; the legacy timed next-ball market remains closed without trusted provider cutoff signals. See [Live match practice predictions](docs/LIVE-PRACTICE.md). Do not run demo mode against your live rewards database.
+- The simulator is explicitly labeled when shown as a fallback without a fresh real match; it never impersonates a real fixture. Real-match practice predictions are available when a coherent delivery feed exists; the legacy timed next-ball market remains closed without trusted provider cutoff signals. See [Live match practice predictions](docs/LIVE-PRACTICE.md). Do not run demo mode against your live rewards database.
 - AI and push integrations require their separate credentials. Mobile WebView source is included, not verified native OAuth or store-ready binaries.
 
 ## Prediction points and history
@@ -78,10 +122,10 @@ See [Reward photo upload](docs/REWARD-IMAGE-UPLOAD.md). New product images use 6
 - See docs/SUPABASE-GOOGLE.md for upgrading existing data, docs/REAL-DATA.md for provider details, and docs/PRODUCTION.md for unverified scaling targets.
 
 ## Development
-Node 22+, npm ci, npm run build. For a Dockerless launch supply environment variables to both processes (DATABASE_URL, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, ADMIN_EMAILS, REDIS_URL, SPORTMONKS_API_TOKEN and NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, NEXT_PUBLIC_API_URL). Run npm run db:deploy from the repository root, then npm run start -w @krikbuzz/api and npm run dev -w @krikbuzz/web. Root .env is read by Compose, not automatically loaded by each workspace.
-Unit test source is included; npm test. The smoke test needs a disposable demo database and an already signed-in fan token (SMOKE_FAN_TOKEN); do not use it with a production database. No live service or production scale tests are claimed. See docs/VALIDATION.md.
+Node 22+, npm ci, npm run build. For a Dockerless launch supply environment variables to both processes (DATABASE_URL, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, ADMIN_EMAILS, REDIS_URL, SPORTMONKS_API_TOKEN and NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, NEXT_PUBLIC_API_URL). Run npm run db:deploy from the repository root, then npm run start -w @krikbuzz/api and npm run dev -w @krikbuzz/web. Root .env is read by Compose and the API startup loader. Keep credentials private.
+Unit test source is included; npm test. The smoke test needs a disposable demo database and an already signed-in fan token (SMOKE_FAN_TOKEN); do not use it with a production database. Production scale and real provider timing are not claimed; see the measured local gateway benchmark above and docs/VALIDATION.md.
 
-One million concurrent users and sub-second delivery are engineering targets, not verified capabilities.
+One million concurrent users and end-to-end sub-second delivery remain engineering targets. The 100,000-client local transport benchmark verifies connection count and lossless receipt, but misses the full-audience one-second latency gate.
 
 ## Scorecard improvements
 See [Full real-data scorecard](docs/SCORECARD.md). Existing users can copy their private .env to a fresh extracted directory and run run-app.bat to rebuild. Do not delete your Supabase database.

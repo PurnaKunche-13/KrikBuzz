@@ -115,3 +115,10 @@ Read-only production audit of v0.14.1 at krikbuzz-yidd.onrender.com:
 - Admin/fan static sign-in render checks passed (masked password with accessible show button, busy controls, Google login still present). The click behavior is implemented in React, but was not exercised on a real browser or physical device.
 - All three deployment diagnostic tests passed. All pre-existing source files and the Prisma schema/migrations are preserved. No actual Supabase/Render account or Google sign-in was accessed or verified.
 - Private environment values are not included in the release. Existing pre-v0.19.4 local administrator tokens require a new sign-in.
+
+## v0.19.4 performance evidence addendum (27 Dec 2026)
+
+- Real local Socket.IO clients against the production-compiled Nest LiveGateway: 1k/3k messages (max 294 ms); 20k/60k messages (max 1,528 ms); 100k/1,000,000 messages (max 15,505 ms). All counts were exact. The strict all-receipts-under-one-second gate passed at 1k but failed at 20k and 100k.
+- The independent checker recomputed every 100k histogram and percentile and verified connection counts, expected deliveries and source hashes. The 100k aggregate p95 was 11,958 ms with 702,933 receipts at or above 1,000 ms. No packet ordering, duplication or disconnect errors were observed. See [benchmark evidence](LOAD-TEST.md).
+- Real HTTP contract and 50-client native WebSocket replay integration were re-run successfully using DB/Redis doubles, including Q&A and moderation. The current app source and database schema/migrations are unchanged from v0.19.4; the addendum contains benchmark tooling and evidence, not a claim of production load improvements.
+- The benchmark does not establish the 100k authenticated workload, a real LLM/provider/Redis/Postgres load result, sustained three-second update cadence, one million concurrent users, or hosted end-to-end SLA. No live production systems were load tested.

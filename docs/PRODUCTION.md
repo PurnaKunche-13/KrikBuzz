@@ -7,6 +7,10 @@ Two-over innings are a demo decision. A new match game starts on the next simula
 
 Reward transactions lock a user and reward row, check stock/points, write redemption and ledger, then decrement points and stock in the same transaction. Request UUID makes retries idempotent. Ledger is immutable through the public APIs. Negative points can result from prediction losses. Leaderboard uses current spendable balance in this version; a separate all-time earned score is planned.
 
+## Latest local capacity evidence
+
+The [reproducible 100,000-client transport benchmark](LOAD-TEST.md) connected 100,000 actual Socket.IO clients across ten local gateway processes and delivered 1,000,000/1,000,000 ordered score messages. Aggregate P95 was 11,958 ms; maximum 15,505 ms. The sub-second latency gate was **not met**. The benchmark excludes the real Redis/DB/provider, authentication and social/AI workloads and does not certify a production topology.
+
 ## Additional production work beyond the Render staging setup
 - Horizontally scale stateless NestJS gateway replicas; maintain match rooms, validate subscriptions and throttle connection churn. Set per-IP and per-account throttles with shared storage; distributed Socket.IO coordination and load balancer affinity where needed.
 - Split ingestion, normalization, per-match processing and fan-out into independent workers. Use provider event idempotency and partition events by match. Authoritative event store with transactional outbox; relay to a durable stream (Redis Streams or Kafka), and Redis/edge hierarchical fan-out. Do not depend on Pub/Sub for durability. Handle corrections explicitly rather than retroactively rewriting history.
