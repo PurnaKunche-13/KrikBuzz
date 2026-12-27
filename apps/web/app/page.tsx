@@ -8,6 +8,9 @@ import {
   type Destination,
 } from './navigation-model';
 import { LivePractice } from './live-practice';
+import { DemoOverPrediction } from './demo-over-prediction';
+import { demoPreview } from '@krikbuzz/contracts/simulation';
+import { preferredMatch, isFreshLive } from '@krikbuzz/contracts/match-selection';
 import {
   PracticeHistory,
   PracticeWalletPanel,
@@ -56,6 +59,7 @@ const outcomes: { key: Outcome; label: string }[] = [
 
 const over = (n: number) => Math.floor(n / 6) + '.' + (n % 6);
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const preview = demoPreview();
 const cacheKey = (id: string) => 'kb:public:' + id;
 export default function Home() {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -65,17 +69,37 @@ export default function Home() {
   const [navigationVisit, setNavigationVisit] = useState(0);
   const { page, section } = destination;
   const [matches, setMatches] = useState<MatchView[]>([]),
-    [id, setId] = useState(''),
-    [match, setMatch] = useState<MatchView | null>(null),
-    [events, setEvents] = useState<BallEvent[]>([]),
+    [id, setId] = useState('demo'),
+    [serverMatch, setMatch] = useState<MatchView | null>(null),
+    [serverEvents, setEvents] = useState<BallEvent[]>([]),
     [connected, setConnected] = useState(false),
     [deliveryTransport, setDeliveryTransport] = useState(''),
     [offline, setOffline] = useState(false),
     [tab, setTab] = useState('Scorecard');
+  const manualSelection = useRef(false);
+  const [verifiedFixtures, setVerifiedFixtures] = useState(false);
+  const [freshnessClock, setFreshnessClock] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setFreshnessClock(Date.now()), 10000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (manualSelection.current) return;
+    setId((current) =>
+      verifiedFixtures ? preferredMatch(matches, current)?.id || 'demo' : 'demo',
+    );
+  }, [matches, verifiedFixtures, freshnessClock]);
+  function chooseMatch(matchId: string) {
+    manualSelection.current =
+      matchId !== 'demo' && !isFreshLive(matches.find((m) => m.id === matchId));
+    setId(matchId);
+  }
   const socketRef = useRef<ReturnType<typeof io> | null>(null);
   const listRef = useRef(false);
   useEffect(() => {
-    listRef.current = page === 'Schedule' || !id;
+    // Only the fallback and fixture browser need every match headline.
+    // Real-match viewers stay in their selected match room.
+    listRef.current = page === 'Schedule' || id === 'demo';
     const client = socketRef.current;
     if (client?.connected)
       client.emit(listRef.current ? 'score-list' : 'leave-score-list');
@@ -279,7 +303,6 @@ export default function Home() {
           if (Array.isArray(rows)) {
             const realRows = rows.filter((m) => m.source === 'sportmonks');
             setMatches(realRows);
-            setId(realRows[0]?.id || '');
           }
         }
       } catch {}
@@ -307,7 +330,7 @@ export default function Home() {
           if (!active) return;
           setFixtureError('');
           const sorted = rows
-            .filter((m) => m.source === 'sportmonks')
+            .filter((m) => m.source === 'sportmonks' || m.id === 'demo')
             .sort((a, b) => {
               const rank = (m: MatchView) =>
                 m.score.status === 'LIVE' ? 0 : m.score.status === 'UPCOMING' ? 1 : 2;
@@ -320,9 +343,12 @@ export default function Home() {
             const prior = new Map(old.map((m) => [m.id, m]));
             return sorted.map((m) => mergePersisted(prior.get(m.id) ?? null, m));
           });
-          setId((old) => (sorted.some((m) => m.id === old) ? old : sorted[0]?.id || ''));
+          setVerifiedFixtures(true);
           try {
-            localStorage.setItem('kb:real-matches', JSON.stringify(sorted));
+            localStorage.setItem(
+              'kb:real-matches',
+              JSON.stringify(sorted.filter((m) => m.source === 'sportmonks')),
+            );
           } catch {}
           return sorted.length;
         })
@@ -368,7 +394,7 @@ export default function Home() {
       best = Infinity;
     try {
       const c = JSON.parse(localStorage.getItem(cacheKey(id)) || 'null');
-      if (c?.match?.source === 'sportmonks') {
+      if (c?.match?.id === id && ['sportmonks', 'demo'].includes(c.match.source)) {
         snapshot.current = c.match;
         history.current = c.events || [];
         cursor.current = c.events?.at(-1)?.sequence ?? c.match.score.sequence;
@@ -415,6 +441,7 @@ export default function Home() {
         return;
       }
       cursor.current = event.sequence;
+      setOffline(false);
       history.current = [...history.current, event].slice(-100);
       if (snapshot.current.source === 'sportmonks') {
         if (!loading) {
@@ -491,7 +518,7 @@ export default function Home() {
         }
       } catch (e) {
         if (active) {
-          if (!socket.connected) setOffline(true);
+          setOffline(true);
           lastError.current = err(e);
           setDetailIssue('Scorecard refresh failed. ' + err(e));
         }
@@ -582,7 +609,7 @@ export default function Home() {
         next[i] = mergeFast(old[i], p) ?? old[i];
         return next;
       });
-      if (!id) setId(p.matchId);
+      setVerifiedFixtures(true);
     });
     const clockTimer = setInterval(
       () => {
@@ -645,7 +672,7 @@ export default function Home() {
       document.removeEventListener('visibilitychange', resume);
       socket.disconnect();
     };
-  }, [id]);
+  }, [id, attempt]);
   const latestToken = useRef(token);
   latestToken.current = token;
   const refreshing = useRef<{ token: string; promise: Promise<void> } | null>(null);
@@ -710,6 +737,10 @@ export default function Home() {
   }, [loadPage]);
   function go(p: AppPage, feature?: string) {
     setMoreOpen(false);
+    if (p === 'Live matches') {
+      manualSelection.current = false;
+      setId(verifiedFixtures ? preferredMatch(matches, id)?.id || 'demo' : 'demo');
+    }
     setDestination(destinationFor(p, feature));
     setNavigationVisit((visit) => visit + 1);
     setNotice('');
@@ -751,7 +782,55 @@ export default function Home() {
       .catch((e) => setError(err(e)))
       .finally(() => setAuthWork(null));
   }
+  const actual = serverMatch?.id === id ? serverMatch : null;
+  const listed = matches.find((m) => m.id === id);
+  const previewOnly = id === 'demo' && !actual && !listed;
+  const match = actual ?? listed ?? (id === 'demo' ? preview.match : null);
+  const events = previewOnly ? preview.events : actual ? serverEvents : [];
   const score = match?.score;
+  const readOnly = previewOnly || offline || !actual || !!match?.paused;
+  const realPrediction = match?.source === 'sportmonks' && isFreshLive(match);
+  const activeMatches = verifiedFixtures ? matches.filter((m) => isFreshLive(m)) : [];
+  const matchStrip = [
+    ...(activeMatches.length
+      ? activeMatches
+      : [
+          match?.id === 'demo'
+            ? match
+            : matches.find((m) => m.id === 'demo') || preview.match,
+        ]),
+    ...matches.filter(
+      (m) => m.source === 'sportmonks' && !activeMatches.some((live) => live.id === m.id),
+    ),
+  ];
+  const picker =
+    match?.source === 'demo' ? (
+      <DemoOverPrediction
+        key={match.id}
+        match={match}
+        token={user ? token : ''}
+        offline={readOnly}
+        onSignIn={() => go('Profile')}
+      />
+    ) : match && realPrediction ? (
+      <LivePractice
+        key={match.id}
+        match={match}
+        token={user ? token : ''}
+        onSignIn={() => go('Profile')}
+        offline={readOnly}
+        onWallet={onPracticeWallet}
+        onConfirmed={onPracticeConfirmed}
+      />
+    ) : (
+      <section className="panel inner">
+        <h3>Predictions</h3>
+        <p className="muted">This fixture has no verified live prediction market.</p>
+        <button className="secondary wide" onClick={() => go('Live matches')}>
+          Open current match or simulator
+        </button>
+      </section>
+    );
 
   return (
     <div className={page === 'Live matches' ? 'shell live-match-shell' : 'shell'}>
@@ -795,23 +874,27 @@ export default function Home() {
               }
             >
               <i />
-              {feedError || fixtureError
-                ? 'API unavailable'
-                : offline
-                  ? 'Offline cache'
-                  : provider?.mode !== 'real'
-                    ? 'Real feed unavailable'
-                    : socketError
-                      ? 'Reconnecting'
-                      : provider?.health === 'connected'
-                        ? connected
-                          ? 'Feed connected'
-                          : 'Connecting socket'
-                        : provider?.health === 'unconfigured'
-                          ? 'API key needed'
-                          : provider?.health === 'degraded'
-                            ? 'Feed unavailable'
-                            : 'Connecting feed'}
+              {previewOnly
+                ? 'Simulation preview'
+                : match?.source === 'demo' && !offline
+                  ? 'Simulator · ' + (connected ? 'connected' : 'refreshing')
+                  : feedError || fixtureError
+                    ? 'API unavailable'
+                    : offline
+                      ? 'Offline cache'
+                      : provider?.mode !== 'real'
+                        ? 'Real feed unavailable'
+                        : socketError
+                          ? 'Reconnecting'
+                          : provider?.health === 'connected'
+                            ? connected
+                              ? 'Feed connected'
+                              : 'Connecting socket'
+                            : provider?.health === 'unconfigured'
+                              ? 'API key needed'
+                              : provider?.health === 'degraded'
+                                ? 'Feed unavailable'
+                                : 'Connecting feed'}
             </span>
             {user ? (
               <button className="account" onClick={() => go('Profile')}>
@@ -868,42 +951,59 @@ export default function Home() {
           <>
             <div className="intro">
               <div>
-                <p className="eyebrow">REAL CRICKET</p>
+                <p className="eyebrow">
+                  {match?.source === 'demo' ? 'SIMULATED CRICKET' : 'REAL CRICKET'}
+                </p>
                 <h2>Every ball. Every moment.</h2>
                 <p>
-                  {provider?.mode === 'demo'
-                    ? 'Real cricket feed is not configured.'
-                    : feedError || fixtureError
-                      ? 'Unable to load current cricket data. Check the connection message above.'
-                      : provider?.health === 'unconfigured'
-                        ? 'Set SPORTMONKS_API_TOKEN in the server .env to connect real cricket data.'
-                        : provider?.health === 'degraded'
-                          ? 'Cricket provider unavailable. Any shown scores are previously fetched data.'
-                          : provider?.lastSuccess
-                            ? (provider.liveSource === 'fixtures-fallback'
-                                ? provider.discoveryError
-                                  ? 'Known fixtures only · '
-                                  : 'Sportmonks fixtures fallback · '
-                                : 'Data supplied by Sportmonks · ') +
-                              (provider.liveCount === 0
-                                ? 'No live matches reported · '
-                                : '') +
-                              'Last feed sync ' +
-                              new Date(provider.lastSuccess).toLocaleTimeString()
-                            : 'Waiting for the first cricket data sync.'}
+                  {match?.source === 'demo'
+                    ? readOnly
+                      ? 'Read-only simulation preview or saved score. Live updates and submissions resume when the API reconnects.'
+                      : 'No fresh real live match is available. Follow the fictional match and predict its next over.'
+                    : provider?.mode === 'demo'
+                      ? 'Real cricket feed is not configured.'
+                      : feedError || fixtureError
+                        ? 'Unable to load current cricket data. Check the connection message above.'
+                        : provider?.health === 'unconfigured'
+                          ? 'Set SPORTMONKS_API_TOKEN in the server .env to connect real cricket data.'
+                          : provider?.health === 'degraded'
+                            ? 'Cricket provider unavailable. Any shown scores are previously fetched data.'
+                            : provider?.lastSuccess
+                              ? (provider.liveSource === 'fixtures-fallback'
+                                  ? provider.discoveryError
+                                    ? 'Known fixtures only · '
+                                    : 'Sportmonks fixtures fallback · '
+                                  : 'Data supplied by Sportmonks · ') +
+                                (provider.liveCount === 0
+                                  ? 'No live matches reported · '
+                                  : '') +
+                                'Last feed sync ' +
+                                new Date(provider.lastSuccess).toLocaleTimeString()
+                              : 'Waiting for the first cricket data sync.'}
                 </p>
               </div>
-              <span className="simtag">SPORTMONKS</span>
+              <span className="simtag">
+                {match?.source === 'demo'
+                  ? readOnly
+                    ? 'PREVIEW / OFFLINE'
+                    : 'SIMULATOR'
+                  : 'SPORTMONKS'}
+              </span>
             </div>
             <div className="match-strip">
-              {(matches.length ? matches : match ? [match] : []).map((m) => (
+              {matchStrip.map((m) => (
                 <button
                   className={'match-chip ' + (id === m.id ? 'active' : '')}
                   key={m.id}
-                  onClick={() => setId(m.id)}
+                  onClick={() => chooseMatch(m.id)}
                 >
                   <small>
-                    {m.name} · {m.providerState || m.score.status}
+                    {m.name} ·{' '}
+                    {m.id === 'demo'
+                      ? m.paused
+                        ? 'Paused'
+                        : m.providerState || 'Simulation'
+                      : m.providerState || m.score.status}
                   </small>
                   <strong>
                     {m.teamA} <span>vs</span> {m.teamB}
@@ -929,7 +1029,13 @@ export default function Home() {
                   </div>
                   <span className="livebadge">
                     <i />
-                    {match?.providerState || score?.status || 'Waiting'}
+                    {match?.source === 'demo'
+                      ? match.paused
+                        ? 'Simulator paused'
+                        : readOnly
+                          ? 'Preview / offline'
+                          : 'Simulated live'
+                      : match?.providerState || score?.status || 'Waiting'}
                   </span>
                 </div>
                 {match?.source === 'sportmonks' && (
@@ -982,7 +1088,15 @@ export default function Home() {
                     is newer.
                   </p>
                 )}
-                {match && <MatchSummary match={match} />}
+                {match && (
+                  <MatchSummary
+                    match={
+                      readOnly && match.source === 'demo'
+                        ? { ...match, providerState: 'Simulation preview / saved score' }
+                        : match
+                    }
+                  />
+                )}
                 <div className="match-meta">
                   {score?.venue && <span>{score.venue}</span>}
                   {score?.toss && <span>{score.toss}</span>}
@@ -1018,7 +1132,8 @@ export default function Home() {
                         <strong>{score.wickets}</strong>
                       </div>
                     </div>
-                    {score.source === 'sportmonks' && (
+                    {(score.source === 'sportmonks' ||
+                      !!score.inningsDetails?.length) && (
                       <>
                         <BoundaryTotals score={score} />
                         <div className="feature-tabs">
@@ -1030,6 +1145,31 @@ export default function Home() {
                           </button>
                         </div>
                       </>
+                    )}
+                    {score.source === 'demo' && score.batters && score.bowlers && (
+                      <div className="panel inner">
+                        <h3>At the crease</h3>
+                        {[score.striker ?? 0, score.nonStriker ?? 1].map((index, i) => {
+                          const b = score.batters?.[index];
+                          return (
+                            b && (
+                              <p key={i}>
+                                {b.name}
+                                {i === 0 ? ' *' : ''} · {b.runs} ({b.balls})
+                              </p>
+                            )
+                          );
+                        })}
+                        {score.lastBowler && (
+                          <p className="muted">Bowler: {score.lastBowler}</p>
+                        )}
+                        {score.target !== null && (
+                          <p>
+                            Target: {score.target} ·{' '}
+                            {Math.max(0, score.target - score.runs)} runs needed
+                          </p>
+                        )}
+                      </div>
                     )}
                     <div className="timeline smallballs">
                       {score.recentChips?.length
@@ -1063,7 +1203,7 @@ export default function Home() {
                             </span>
                           ))}
                     </div>
-                    {score.source === 'sportmonks' && score.commentary && (
+                    {score.commentary && (
                       <p className="latest-delivery">{score.commentary}</p>
                     )}
                   </>
@@ -1074,26 +1214,15 @@ export default function Home() {
                 )}
               </section>
               <div className="live-match-side">
-                <div className="live-match-pickers">
-                  {match?.source === 'sportmonks' && (
-                    <LivePractice
-                      key={match.id}
-                      match={match}
-                      token={user ? token : ''}
-                      onSignIn={() => go('Profile')}
-                      offline={offline}
-                      onWallet={onPracticeWallet}
-                      onConfirmed={onPracticeConfirmed}
-                    />
-                  )}
-                </div>
+                <div className="live-match-pickers">{picker}</div>
                 <div className="live-match-extras">
-                  {match?.source === 'sportmonks' && (
+                  {match && (
                     <ContractCentre
                       key={match.id}
                       match={match}
                       token={user ? token : ''}
                       onSignIn={() => go('Profile')}
+                      readOnly={readOnly}
                     />
                   )}
                   <section className="panel inner">
@@ -1239,17 +1368,7 @@ export default function Home() {
                   </section>
                 )}
               </div>
-              {match?.source === 'sportmonks' ? (
-                <LivePractice
-                  key={match.id}
-                  match={match}
-                  token={user ? token : ''}
-                  onSignIn={() => go('Profile')}
-                  offline={offline}
-                  onWallet={onPracticeWallet}
-                  onConfirmed={onPracticeConfirmed}
-                />
-              ) : null}
+              {picker}
             </div>
           </>
         )}
@@ -1338,10 +1457,10 @@ export default function Home() {
         {page === 'Notifications' && <Notifications token={token} matches={matches} />}
         {page === 'Schedule' && (
           <Schedule
-            matches={matches}
+            matches={matches.filter((m) => m.source === 'sportmonks')}
             onSelect={(m) => {
-              setId(m);
               go('Live matches');
+              chooseMatch(m);
             }}
           />
         )}

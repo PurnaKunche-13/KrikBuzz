@@ -1039,12 +1039,15 @@ export function Scorecard({ score }: { score: Score | undefined }) {
   const d = details.find((x) => x.key === selected) || details.at(-1);
   useEffect(() => setSelected(''), [score?.matchId]);
   if (!score) return <p className="muted inner">Waiting for match data.</p>;
-  if (score.source !== 'sportmonks') return <DemoScorecard score={score} />;
+  if (score.source !== 'sportmonks' && !details.length)
+    return <DemoScorecard score={score} />;
   return (
     <div className="scorecard detailed-card">
       <div className="section-head">
         <h2>Full scorecard</h2>
-        <small className="muted">Sportmonks</small>
+        <small className="muted">
+          {score.source === 'demo' ? 'Simulated scorecard' : 'Sportmonks'}
+        </small>
       </div>
       {score.detailUpdatedAt && (
         <small className="muted">
@@ -1077,12 +1080,13 @@ export function Scorecard({ score }: { score: Score | undefined }) {
           })}
         </div>
       ) : null}
-      {(score.detailState === 'pending' || !score.detailState) && (
-        <p role="status" className="muted">
-          Loading individual scorecard from the provider. Scores already received are
-          shown above.
-        </p>
-      )}
+      {score.source !== 'demo' &&
+        (score.detailState === 'pending' || !score.detailState) && (
+          <p role="status" className="muted">
+            Loading individual scorecard from the provider. Scores already received are
+            shown above.
+          </p>
+        )}
       {score.detailMessage && (
         <p role="status" className="muted">
           {score.detailMessage}

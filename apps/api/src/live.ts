@@ -28,7 +28,7 @@ import { Db, lockMatch, lockUser } from './db';
 import { FastScoreService, scoreChannel } from './fast-score';
 import { SportmonksService } from './sportmonks';
 import { correctStoredStatus } from './provider-status';
-import { cricketMode, matchSource } from './data-mode';
+import { cricketMode, matchSource, matchVisibility, visibleMatch } from './data-mode';
 import { AuthService } from './auth';
 import { Prisma } from '@prisma/client';
 import {
@@ -79,14 +79,14 @@ export class LiveGateway {
     const id = (data as any).matchId as string;
     if (!id || id.length > 100) return { error: 'Invalid match' };
     const cached =
-      matchSource() === 'sportmonks'
+      matchSource() === 'sportmonks' && id.startsWith('sm-')
         ? await this.reads.read('latest:' + id, 40, () => this.fast.latest(id))
         : null;
     if (
       !cached &&
       !(await this.reads.read('valid:' + id, 2000, async () =>
         this.db.match.findFirst({
-          where: { id, source: matchSource() },
+          where: { ...matchVisibility(), id },
           select: { id: true },
         }),
       ))
@@ -98,7 +98,7 @@ export class LiveGateway {
     return {
       ok: true,
       snapshot:
-        matchSource() === 'sportmonks'
+        matchSource() === 'sportmonks' && id.startsWith('sm-')
           ? await this.reads.read('joined:' + id, 1, () => this.fast.latest(id))
           : null,
     };
@@ -189,30 +189,29 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     if (!isWorker())
       await this.sub.subscribe(channel, communityChannel, scoreChannel, contractChannel);
     if (isApi()) return;
-    if (cricketMode() === 'demo')
-      for (const [id, name, a, b] of [
-        ['demo', 'Always-live demo (simulation)', 'Mumbai Mariners', 'Chennai Kingsmen'],
-        ...(cricketMode() === 'demo'
-          ? [
-              ['demo-1', 'Metro Cup', 'Mumbai Mariners', 'Chennai Kingsmen'],
-              ['demo-2', 'Coastal Cup', 'Vizag Waves', 'Kochi Falcons'],
-            ]
-          : []),
-      ]) {
-        await this.db.match.upsert({
-          where: { id },
-          update: id === 'demo' ? { paused: false, repeat: true, completedAt: null } : {},
-          create: {
-            id,
-            name,
-            teamA: a,
-            teamB: b,
-            source: 'demo',
-            score: initialScore(id, a, b) as unknown as Prisma.InputJsonValue,
-            nextBallAt: new Date(Date.now() + (id === 'demo' ? 2700 : BALL_INTERVAL)),
-          },
-        });
-      }
+    for (const [id, name, a, b] of [
+      ['demo', 'Always-live demo (simulation)', 'Mumbai Mariners', 'Chennai Kingsmen'],
+      ...(cricketMode() === 'demo'
+        ? [
+            ['demo-1', 'Metro Cup', 'Mumbai Mariners', 'Chennai Kingsmen'],
+            ['demo-2', 'Coastal Cup', 'Vizag Waves', 'Kochi Falcons'],
+          ]
+        : []),
+    ]) {
+      await this.db.match.upsert({
+        where: { id },
+        update: id === 'demo' ? { paused: false, repeat: true, completedAt: null } : {},
+        create: {
+          id,
+          name,
+          teamA: a,
+          teamB: b,
+          source: 'demo',
+          score: initialScore(id, a, b) as unknown as Prisma.InputJsonValue,
+          nextBallAt: new Date(Date.now() + (id === 'demo' ? 2700 : BALL_INTERVAL)),
+        },
+      });
+    }
     this.timer = setInterval(() => void this.tick(), 200);
   }
   async publishMatch(matchId: string, message: any) {
@@ -237,13 +236,13 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     this.sub.disconnect();
   }
   async deliverDemo(id: string, force = false, actorId?: string) {
-    if (cricketMode() !== 'demo') return null;
     return this.db.$transaction(
       async (tx) => {
         await lockMatch(tx, id);
         const m = await tx.match.findUniqueOrThrow({ where: { id: id } });
         if (
           m.source !== 'demo' ||
+          !visibleMatch(m) ||
           m.paused ||
           m.completedAt ||
           (m.startsAt && m.startsAt.getTime() > Date.now()) ||
@@ -290,6 +289,21 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
                 points: null,
               },
               data: { actual: actualBucket, points: bucketPoints(bucket, actualBucket) },
+            });
+          if (
+            score.status === 'COMPLETE' ||
+            score.legalBalls >= MAX_BALLS ||
+            score.wickets >= 10
+          )
+            await tx.matchOverPick.updateMany({
+              where: {
+                matchId: m.id,
+                game: bucketOver.game,
+                innings: bucketOver.innings,
+                over: { gt: bucketOver.over },
+                points: null,
+              },
+              data: { actual: 'VOID', points: 0 },
             });
           const o = score.completedOver,
             actual = overOutcome(o.runs);
@@ -363,19 +377,17 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     if (this.running) return;
     this.running = true;
     try {
-      const due =
-        cricketMode() === 'demo'
-          ? await this.db.match.findMany({
-              where: {
-                source: 'demo',
-                paused: false,
-                completedAt: null,
-                nextBallAt: { lte: new Date() },
-                OR: [{ startsAt: null }, { startsAt: { lte: new Date() } }],
-              },
-              select: { id: true },
-            })
-          : [];
+      const due = await this.db.match.findMany({
+        where: {
+          source: 'demo',
+          ...(cricketMode() === 'real' ? { id: 'demo' } : {}),
+          paused: false,
+          completedAt: null,
+          nextBallAt: { lte: new Date() },
+          OR: [{ startsAt: null }, { startsAt: { lte: new Date() } }],
+        },
+        select: { id: true },
+      });
       for (const match of due) {
         await this.deliverDemo(match.id);
       }
@@ -383,7 +395,7 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
         where: {
           publishedAt: null,
           ...(cricketMode() === 'real'
-            ? { matchId: { startsWith: 'sm-' } }
+            ? { OR: [{ matchId: { startsWith: 'sm-' } }, { matchId: 'demo' }] }
             : { matchId: { not: { startsWith: 'sm-' } } }),
         },
         orderBy: { createdAt: 'asc' },
@@ -422,7 +434,7 @@ export class MatchController {
     const fetchRows = () =>
       this.db.match
         .findMany({
-          where: { source: matchSource() },
+          where: matchVisibility(),
           orderBy: [{ completedAt: 'desc' }, { startsAt: 'asc' }],
         })
         .then((rows) => rows.map(correctStoredStatus));
@@ -430,6 +442,7 @@ export class MatchController {
     if (this.listing && this.listing.expires > Date.now()) return this.listing.rows;
     const rows = fetchRows().then((ms) =>
       ms.map((m) => {
+        if (m.source === 'demo') return m;
         const { inningsDetails, batters, bowlers, lineup, ...score } =
           m.score as unknown as Score;
         return { ...m, score };
@@ -467,10 +480,10 @@ export class MatchController {
   @Get(':id') async one(@Param('id') id: string) {
     return this.reads.read('card:' + id, 400, async () => {
       const m = await this.db.match.findFirst({
-        where: { id, source: matchSource() },
+        where: { ...matchVisibility(), id },
       });
       if (!m) throw new NotFoundException('Match not found');
-      this.provider.requestDetail(id);
+      if (m.source === 'sportmonks') this.provider.requestDetail(id);
       return correctStoredStatus(m);
     });
   }
@@ -479,7 +492,7 @@ export class MatchController {
     if (!/^\d+$/.test(since) || !Number.isSafeInteger(n))
       throw new BadRequestException('Invalid cursor');
     const match = await this.db.match.findFirst({
-      where: { id, source: matchSource() },
+      where: { ...matchVisibility(), id },
       select: { sequence: true },
     });
     if (!match) throw new NotFoundException('Match not found');
@@ -508,7 +521,7 @@ export class MatchController {
     return this.reads.read(JSON.stringify([id, n, tail === '1']), 300, async () => {
       if (
         !(await this.db.match.findFirst({
-          where: { id, source: matchSource() },
+          where: { ...matchVisibility(), id },
           select: { id: true },
         }))
       )

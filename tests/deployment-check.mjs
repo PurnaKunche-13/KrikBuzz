@@ -37,7 +37,7 @@ const [home, admin, health, feed, matches, guard] = await Promise.all(
   ].map(read),
 );
 check(home.status === 200, 'Website responds (HTTP ' + home.status + ')');
-check(home.raw.includes('data-release="0.18.3"'), 'Expected frontend release 0.18.3');
+check(home.raw.includes('data-release="0.19.2"'), 'Expected frontend release 0.19.2');
 check(home.raw.includes('data-api="/api"'), 'Website uses same-origin API /api');
 check(
   admin.status === 200 && admin.raw.includes('data-api="/api"'),
@@ -46,7 +46,7 @@ check(
 check(
   health.status === 200 &&
     health.json?.status === 'ok' &&
-    health.json?.release === '0.18.3' &&
+    health.json?.release === '0.19.2' &&
     health.json?.deployment === 'combined',
   'Combined API, PostgreSQL and Redis healthy (HTTP ' + health.status + ')',
 );
@@ -88,6 +88,10 @@ if (Array.isArray(matches.json)) {
       /^(?:NS|not started|scheduled|Postp\.?|Delayed)$/i.test(
         m.providerState || m.score.providerStatus || '',
       ),
+  );
+  check(
+    matches.json.some((m) => m.id === 'demo' && m.source === 'demo'),
+    'Canonical fallback simulator is available',
   );
   check(
     wrong.length === 0,

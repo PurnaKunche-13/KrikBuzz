@@ -14,7 +14,7 @@ async function run(healthy, falseLive = false) {
       res.setHeader('content-type', 'text/html');
       return res.end(
         healthy
-          ? '<html data-api="/api" data-release="0.18.3"></html>'
+          ? '<html data-api="/api" data-release="0.19.2"></html>'
           : '<html data-api=""></html>',
       );
     }
@@ -23,7 +23,7 @@ async function run(healthy, falseLive = false) {
       return res.end('Not found');
     }
     if (req.url === '/api/health')
-      return json({ status: 'ok', release: '0.18.3', deployment: 'combined' });
+      return json({ status: 'ok', release: '0.19.2', deployment: 'combined' });
     if (req.url === '/api/cricket-data/status')
       return json({
         mode: 'real',
@@ -34,8 +34,11 @@ async function run(healthy, falseLive = false) {
     if (req.url === '/api/matches?compact=1')
       return json(
         falseLive
-          ? [{ id: 'sm-123', providerState: 'NS', score: { status: 'LIVE' } }]
-          : [],
+          ? [
+              { id: 'demo', source: 'demo', score: { status: 'LIVE' } },
+              { id: 'sm-123', providerState: 'NS', score: { status: 'LIVE' } },
+            ]
+          : [{ id: 'demo', source: 'demo', score: { status: 'LIVE' } }],
       );
     if (req.url === '/api/auth/me') return json({ message: 'Sign in required' }, 401);
     res.writeHead(404);

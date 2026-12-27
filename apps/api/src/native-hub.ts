@@ -1,4 +1,4 @@
-import { matchSource } from './data-mode';
+import { matchVisibility } from './data-mode';
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { Server } from 'node:http';
@@ -58,7 +58,7 @@ export class NativeHub implements OnModuleDestroy {
           p.ws.ping();
         }
         void this.db.match
-          .findFirst({ where: { id, source: matchSource() }, select: { sequence: true } })
+          .findFirst({ where: { ...matchVisibility(), id }, select: { sequence: true } })
           .then((m) => {
             if (m)
               for (const p of peers)
@@ -109,7 +109,7 @@ export class NativeHub implements OnModuleDestroy {
     p.replaying = true;
     try {
       const m = await this.db.match.findFirst({
-        where: { id: p.matchId, source: matchSource() },
+        where: { ...matchVisibility(), id: p.matchId },
         select: { sequence: true },
       });
       if (!m || p.seq > m.sequence) {

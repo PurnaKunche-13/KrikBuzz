@@ -1,4 +1,6 @@
-import { matchSource } from './data-mode';
+import { cricketMode, visibleMatch } from './data-mode';
+import { correctStoredStatus } from './provider-status';
+import { FRESH_MS, isFreshLive } from '@krikbuzz/contracts/match-selection';
 import {
   Controller,
   Get,
@@ -14,14 +16,15 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { Db, lockMatch, lockUser } from './db';
+import type { Prisma } from '@prisma/client';
 import { AuthGuard, AuthRequest, Roles } from './auth';
 import { LiveService } from './live';
-import { buckets, nextOver } from './contract-rules';
+import { buckets, nextOver, upcomingOver } from './contract-rules';
 import { groundedAnswer, moderateMatchChat, inningsHighlights } from './contract-ai';
 import { parse, uniqueError } from './security';
 import { PublicReads } from './runtime';
 import { MAX_BALLS } from './engine';
-import type { Score } from '@krikbuzz/contracts';
+import type { MatchView, Score } from '@krikbuzz/contracts';
 @Controller('matches')
 export class MatchContractController {
   constructor(
@@ -30,24 +33,44 @@ export class MatchContractController {
   ) {}
   private async match(id: string) {
     const m = await this.db.match.findUnique({ where: { id } });
-    if (!m || m.source !== matchSource()) throw new NotFoundException('Match not found');
+    if (!m || !visibleMatch(m)) throw new NotFoundException('Match not found');
     return m;
   }
+  private async liveRealAvailable(db: Pick<Prisma.TransactionClient, 'match'>) {
+    if (cricketMode() === 'demo') return false;
+    const rows = await db.match.findMany({
+      where: {
+        source: 'sportmonks',
+        lastSyncedAt: { gte: new Date(Date.now() - FRESH_MS) },
+        paused: false,
+        completedAt: null,
+      },
+    });
+    return rows.some((row) =>
+      isFreshLive(correctStoredStatus(row) as unknown as MatchView),
+    );
+  }
+  private readonly availability = new PublicReads();
+  private readonly publicRankings = new PublicReads();
   @Get(':id/predictions') @UseGuards(AuthGuard) async picks(
     @Param('id') id: string,
     @Req() req: AuthRequest,
   ) {
     const m = await this.match(id);
+    const target = upcomingOver(m.score as unknown as Score);
     return {
       market: {
-        ...nextOver(m.score as unknown as Score),
+        ...target,
         open:
           m.source === 'demo' &&
           !m.paused &&
           !m.completedAt &&
           (!m.startsAt || m.startsAt.getTime() <= Date.now()) &&
           m.nextBallAt.getTime() > Date.now() &&
-          nextOver(m.score as unknown as Score).open,
+          target.open &&
+          !(await this.availability.read('real-live', 1000, () =>
+            this.liveRealAvailable(this.db),
+          )),
         deadline: m.nextBallAt,
       },
       predictions: await this.db.matchOverPick.findMany({
@@ -64,6 +87,7 @@ export class MatchContractController {
   ) {
     const p = parse(
       z.object({
+        game: z.number().int().positive().optional(),
         innings: z.number().int().min(1).max(4),
         over: z.number().int().min(0).max(500),
         bucket: z.enum(buckets),
@@ -74,17 +98,26 @@ export class MatchContractController {
       return await this.db.$transaction(async (tx) => {
         await lockMatch(tx, id);
         const m = await tx.match.findUnique({ where: { id } });
-        if (!m || m.source !== matchSource())
-          throw new NotFoundException('Match not found');
+        if (!m || !visibleMatch(m)) throw new NotFoundException('Match not found');
         if (m.source !== 'demo')
           throw new ConflictException('Real match requires a verified cutoff');
-        const target = nextOver(m.score as unknown as Score);
+        if (await this.liveRealAvailable(tx))
+          throw new ConflictException(
+            'A real live match is available. Use third-ball predictions.',
+          );
+        // Old contract callers may only book the immediate over before it starts.
+        // New interface sends the game as well, so a rollover cannot accept a stale pick.
+        const target =
+          p.game === undefined
+            ? nextOver(m.score as unknown as Score)
+            : upcomingOver(m.score as unknown as Score);
         if (
           m.paused ||
           m.completedAt ||
           (m.startsAt && m.startsAt.getTime() > Date.now()) ||
           m.nextBallAt.getTime() <= Date.now() ||
           !target.open ||
+          (p.game !== undefined && p.game !== target.game) ||
           p.innings !== target.innings ||
           (p.over === 0 ? 1 : p.over) !== target.over
         )
@@ -105,27 +138,29 @@ export class MatchContractController {
     }
   }
   @Get(':id/leaderboard') async leaderboard(@Param('id') id: string) {
-    await this.match(id);
-    const rows = await this.db.matchOverPick.groupBy({
-      by: ['userId'],
-      where: { matchId: id, points: { not: null } },
-      _sum: { points: true },
-      _count: { _all: true },
-      orderBy: [{ _sum: { points: 'desc' } }, { userId: 'asc' }],
-      take: 100,
+    return this.publicRankings.read('over-rank:' + id, 2500, async () => {
+      await this.match(id);
+      const rows = await this.db.matchOverPick.groupBy({
+        by: ['userId'],
+        where: { matchId: id, points: { not: null } },
+        _sum: { points: true },
+        _count: { _all: true },
+        orderBy: [{ _sum: { points: 'desc' } }, { userId: 'asc' }],
+        take: 100,
+      });
+      const users = await this.db.user.findMany({
+        where: { id: { in: rows.map((r) => r.userId) } },
+        select: { id: true, name: true },
+      });
+      const names = new Map(users.map((u) => [u.id, u.name]));
+      return rows.map((r, i) => ({
+        rank: i + 1,
+        userId: r.userId,
+        name: names.get(r.userId) || 'Fan',
+        points: r._sum.points || 0,
+        predictions: r._count._all,
+      }));
     });
-    const users = await this.db.user.findMany({
-      where: { id: { in: rows.map((r) => r.userId) } },
-      select: { id: true, name: true },
-    });
-    const names = new Map(users.map((u) => [u.id, u.name]));
-    return rows.map((r, i) => ({
-      rank: i + 1,
-      userId: r.userId,
-      name: names.get(r.userId) || 'Fan',
-      points: r._sum.points || 0,
-      predictions: r._count._all,
-    }));
   }
   @Get(':id/chat') async history(@Param('id') id: string) {
     await this.match(id);

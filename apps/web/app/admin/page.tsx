@@ -822,7 +822,11 @@ export default function AdminPage() {
               {tab === 'Management' && (
                 <>
                   <section className="panel inner">
-                    <h2>{liveMode ? 'Provider fixtures' : 'Simulators'}</h2>
+                    <h2>
+                      {liveMode
+                        ? 'Provider fixtures and fallback simulator'
+                        : 'Simulators'}
+                    </h2>
                     {!admin.matches.length && (
                       <p className="muted">No fixtures available.</p>
                     )}

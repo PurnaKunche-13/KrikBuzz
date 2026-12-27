@@ -72,3 +72,31 @@ Read-only production audit of v0.14.1 at krikbuzz-yidd.onrender.com:
 - Engine.IO HTTP polling handshake and a Socket.IO watch acknowledgement succeeded on the live site. A direct WebSocket connection from this test environment timed out, so WebSocket-first clients now try HTTP polling before using existing REST recovery.
 - v0.14.2 tests simulate 400 fallback, empty live results, subscription/authentication errors, quota backoff, pagination limits, not-started status, detail recovery, and schedule health persistence. The real provider account is hosted in Render; its credentials are not available in this workspace. No production secrets or data were changed.
 - Final local validation passed: 46 backend tests, 11 web tests, 3 deployment preflight tests, production Nest/Prisma and Next builds, combined routing smoke test, and startup/service-worker syntax checks. Live credential and authenticated writes were not exercised, and production was not redeployed from this workspace.
+
+## v0.19.2 hybrid match-centre verification
+- Installed locked workspace dependencies; generated Prisma Client and passed
+  NestJS TypeScript production build. Next.js production compilation and direct
+  frontend TypeScript checks passed on Node 24.24.0. Original Prisma schema and
+  all migration files are byte-for-byte unchanged from v0.19.1.
+- All 99 existing API unit tests passed after adapting the configuration test
+  for intentional provider-token-optional startup. All 22 web unit tests passed.
+- 17 dependency-independent checks passed (10 database-startup, 3 deployment,
+  4 new hybrid simulation/selection cases). The hybrid tests reconcile 1,000
+  generated deliveries, player totals, over reports, innings rollover and
+  next-over targeting.
+- Contract HTTP integration with PostgreSQL/Redis doubles passed: auth, RBAC,
+  next-over locking, points settlement, chat/moderation, grounded match Q&A,
+  ordered replay and 50 localhost WebSocket clients. Observed maximum local
+  publish-to-client 127 ms in that test; excludes production data ingestion,
+  actual DB/Redis, internet transit and rendering.
+- Hybrid API controller checks with database doubles passed for real-mode
+  demo visibility, duplicate/stale-game rejection, real-live market gating
+  and upcoming-match fallback.
+- Static render check passed: fallback home, existing sidebar, named player
+  scorecard, reports, over prediction panel and read-only chat.
+- No existing source files removed. Feature tracker retains all 42 approved
+  entries plus reward store. The prior feature-level limitations still apply.
+- No actual Supabase credentials or Render deployment were accessed. No
+  official feed, Google OAuth session, real delivery timing, cross-replica
+  persistence, physical mobile device or million-user load test was performed.
+  Build and mocked integration checks do not establish a production SLA.

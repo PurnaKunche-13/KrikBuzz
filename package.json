@@ -1,6 +1,6 @@
 {
   "name": "krikbuzz-live",
-  "version": "0.19.1",
+  "version": "0.19.2",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -11,6 +11,8 @@
     "test": "npm run test -w @krikbuzz/api",
     "db:generate": "npm run generate -w @krikbuzz/api",
     "db:deploy": "npm run db:deploy -w @krikbuzz/api",
+    "test:hybrid": "node --test tests/hybrid-match-centre.test.cjs && node --import tsx tests/hybrid-render.cjs",
+    "test:hybrid-api": "node tests/hybrid-api.cjs",
     "test:database-startup": "node --test tests/database-startup.test.cjs",
     "db:push": "npm run db:push -w @krikbuzz/api",
     "test:smoke": "node tests/smoke.mjs",

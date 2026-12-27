@@ -16,7 +16,7 @@ export function checkConfig(env: NodeJS.ProcessEnv) {
       : demo
         ? ['AUTH_JWT_SECRET', 'WEB_ORIGINS']
         : ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'WEB_ORIGINS']),
-    ...(env.KB_ROLE === 'api' || demo ? [] : ['SPORTMONKS_API_TOKEN']),
+    // The real provider is optional at startup: the canonical simulator remains available.
   ];
   for (const k of required) if (!env[k]?.trim()) throw Error('Missing ' + k);
   if (!['real', 'demo'].includes(env.CRICKET_DATA_MODE || ''))

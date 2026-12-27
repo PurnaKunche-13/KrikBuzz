@@ -7,10 +7,12 @@ export function ContractCentre({
   match,
   token,
   onSignIn,
+  readOnly = false,
 }: {
   match: MatchView;
   token: string;
   onSignIn: () => void;
+  readOnly?: boolean;
 }) {
   const [chat, setChat] = useState<Chat[]>([]),
     [text, setText] = useState(''),
@@ -26,6 +28,7 @@ export function ContractCentre({
     refreshRef = useRef<() => void>(() => {});
   const base = '/matches/' + match.id;
   const refresh = async () => {
+    if (readOnly) return;
     try {
       const c = await request<Chat[]>(base + '/chat');
       setChat((old) => {
@@ -42,6 +45,12 @@ export function ContractCentre({
   };
   refreshRef.current = () => void refresh();
   useEffect(() => {
+    if (readOnly) {
+      setConnected(false);
+      setLoading(false);
+      setError('');
+      return;
+    }
     let active = true,
       ws: WebSocket | undefined,
       retry: ReturnType<typeof setTimeout> | undefined,
@@ -98,14 +107,14 @@ export function ContractCentre({
       clearInterval(interval);
       ws?.close();
     };
-  }, [match.id]);
+  }, [match.id, readOnly]);
   useEffect(() => {
     setLoading(true);
     void refresh();
-  }, [token, match.id]);
+  }, [token, match.id, readOnly]);
   useEffect(() => {
     let active = true;
-    if (match.source === 'demo')
+    if (!readOnly)
       void request<{ highlights: string[]; source: string }>(base + '/innings-summary')
         .then((r) => {
           if (active) {
@@ -117,7 +126,7 @@ export function ContractCentre({
     return () => {
       active = false;
     };
-  }, [match.id, match.score.completedOver?.innings, match.score.status]);
+  }, [match.id, match.score.completedOver?.innings, match.score.status, readOnly]);
   useEffect(() => {
     if (match.score.completedOver || match.score.overDeliveries === 1)
       refreshRef.current();
@@ -138,7 +147,10 @@ export function ContractCentre({
     <div className="contract-centre">
       <section className="panel inner">
         <h3>
-          Fan chat <small className="muted">{connected ? 'Live' : 'Reconnecting'}</small>
+          Fan chat{' '}
+          <small className="muted">
+            {readOnly ? 'Read-only' : connected ? 'Live' : 'Reconnecting'}
+          </small>
         </h3>
         <div className="contract-chat" aria-live="polite">
           {chat.length ? (
@@ -148,10 +160,18 @@ export function ContractCentre({
               </p>
             ))
           ) : (
-            <p className="muted">Start the conversation.</p>
+            <p className="muted">
+              {readOnly
+                ? 'Chat resumes when the server reconnects.'
+                : 'Start the conversation.'}
+            </p>
           )}
         </div>
-        {token ? (
+        {readOnly ? (
+          <button className="secondary" disabled>
+            Chat unavailable offline
+          </button>
+        ) : token ? (
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -188,6 +208,62 @@ export function ContractCentre({
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            if (readOnly) {
+              const score = match.score;
+              const details = score.inningsDetails || [];
+              const batters = details.length
+                ? details.flatMap((d) => d.batters)
+                : score.batters || [];
+              const bowlers = details.length
+                ? details.flatMap((d) => d.bowlers)
+                : score.bowlers || [];
+              const top = [...batters]
+                .filter((p) => p.runs !== null && (p.balls ?? 0) > 0)
+                .sort((a, b) => (b.runs ?? 0) - (a.runs ?? 0))[0];
+              const bowler = [...bowlers]
+                .filter((p) => p.wickets !== null)
+                .sort((a, b) => (b.wickets ?? 0) - (a.wickets ?? 0))[0];
+              const q = question.toLowerCase();
+              const detail = details.at(-1);
+              let answer = 'I cannot answer that from the displayed scorecard.';
+              if (score.scoreAvailable !== false && score.status !== 'UPCOMING') {
+                if (/top scorer|most runs|best batter/.test(q) && top) {
+                  answer = top.name + ': ' + top.runs + ' runs.';
+                } else if (/bowler|most wickets/.test(q) && bowler) {
+                  answer = bowler.name + ': ' + bowler.wickets + ' wickets.';
+                } else if (/six|four|dot/.test(q) && detail) {
+                  answer =
+                    'Current innings — fours: ' +
+                    (detail.fours ?? '—') +
+                    ', sixes: ' +
+                    (detail.sixes ?? '—') +
+                    ', dots: ' +
+                    (detail.dots ?? '—') +
+                    '.';
+                } else if (/target|runs needed/.test(q) && score.target !== null) {
+                  answer =
+                    'Target: ' +
+                    score.target +
+                    '. Runs needed: ' +
+                    Math.max(0, score.target - score.runs) +
+                    '.';
+                } else if (/score|wickets|overs|how many runs/.test(q)) {
+                  answer =
+                    score.batting +
+                    ' ' +
+                    score.runs +
+                    '/' +
+                    score.wickets +
+                    ' (' +
+                    Math.floor(score.legalBalls / 6) +
+                    '.' +
+                    (score.legalBalls % 6) +
+                    ' overs).';
+                }
+              }
+              setAnswer('Local scorecard (read-only): ' + answer);
+              return;
+            }
             void action('ask', async () => {
               const a = await request<{ answer: string }>(base + '/ask', token, 'POST', {
                 question,
@@ -239,17 +315,17 @@ export function ContractCentre({
         </form>
         {answer && <p role="status">{answer}</p>}
       </section>
-      {highlights.length > 0 && (
+      {
         <section className="panel inner">
           <h3>Innings highlights</h3>
-          <small className="muted">{summarySource}</small>
-          <ul>
-            {highlights.map((h, i) => (
-              <li key={i}>{h}</li>
-            ))}
-          </ul>
+          <small className="muted">
+            {readOnly
+              ? 'Live innings summaries resume after reconnecting.'
+              : summarySource || 'Waiting for a verified innings to finish.'}
+          </small>
+          <ul>{!readOnly && highlights.map((h, i) => <li key={i}>{h}</li>)}</ul>
         </section>
-      )}
+      }
       {error && (
         <p className="panel" role="alert">
           {error}

@@ -32,7 +32,7 @@ import {
   dreamRosters,
   validateDream,
 } from './community-games';
-import { matchSource } from './data-mode';
+import { matchSource, visibleMatch } from './data-mode';
 import { LiveService } from './live';
 import { AuthGuard, AuthRequest } from './auth';
 import { parse, passwordHash, verifyPassword } from './security';
@@ -863,8 +863,7 @@ export class CommunityController {
     }
     if (!p.matchId) throw new BadRequestException('Select a match first.');
     const m = await this.db.match.findUnique({ where: { id: p.matchId } });
-    if (!m || m.source !== matchSource())
-      throw new NotFoundException('Match unavailable');
+    if (!m || !visibleMatch(m)) throw new NotFoundException('Match unavailable');
     const profile = process.env.AI_API_KEY
       ? await this.db.fanProfile.findUnique({ where: { userId: req.user.id } })
       : null;

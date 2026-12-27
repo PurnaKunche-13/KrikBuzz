@@ -1,4 +1,6 @@
-# Krikbuzz Live — v0.19.1
+# Krikbuzz Live — v0.19.2
+
+**v0.19.2:** Hybrid real-cricket and named-player simulator match centre. Automatically selects a fresh real match when available; otherwise the server-run demo with next-over predictions. Read-only preview when the API is unavailable. See [hybrid match centre](docs/HYBRID-MATCH-CENTRE.md).
 
 **Database startup recovery:** See [DATABASE-POOL-RECOVERY](docs/DATABASE-POOL-RECOVERY.md) for Supabase session exhaustion and Render settings.
 
@@ -18,7 +20,7 @@ Original cricket social networking platform based on the 42-feature master brief
 
 **v0.16.2:** One practice-point balance for predictions and product redemption. Real matches only in the public interface; the simulator is retained only in an explicitly configured test environment. Community submissions use provider-compatible moderation; unavailable moderation saves posts privately for administrator review. Includes an additive database migration. Back up the database before deployment. Practice points are free promotional rewards, not cash or wagers. The Sportmonks feed still cannot verify pre-delivery timing; the practice game is not a verified timed contest.
 
-**Evaluator contract:** [docs/EVALUATION.md](docs/EVALUATION.md) contains exact routes, configuration, 50-client tests, status of requirements, and walkthrough explanations. The internal demo is enabled only in explicit demo mode.
+**Evaluator contract:** [docs/EVALUATION.md](docs/EVALUATION.md) contains exact routes, configuration, 50-client tests, status of requirements, and walkthrough explanations. The canonical simulator is accessible in both modes.
 
 ## v0.15.10 cricket feed recovery
 
@@ -39,7 +41,7 @@ Start with [START-HERE.md](START-HERE.md). The default render.yaml creates one f
 1. Install Docker Desktop (Linux containers/WSL2) and start it.
 2. Extract the ZIP, open the krikbuzz-live directory and run **setup.bat**. It creates/opens .env; it preserves an existing .env.
 3. Follow [Supabase and Google setup](docs/SUPABASE-GOOGLE.md): create the Supabase project, enable Google OAuth, configure callback URLs, and set database URL, project URL, publishable key and authorized administrator email in .env.
-4. Set SPORTMONKS_API_TOKEN in .env or use configure-cricket.bat. The default is real data; no fake scores are generated when credentials are absent.
+4. Set SPORTMONKS_API_TOKEN in .env or use configure-cricket.bat. The default is real data; the clearly labelled fictional simulator runs when there is no fresh real match.
 5. Run **run-app.bat**. Docker builds the apps, starts Redis, applies Prisma migrations to Supabase PostgreSQL, starts the API and website and waits for health checks.
 6. Fan website: http://localhost:3000. Separate administrator dashboard: http://localhost:3000/admin. API health: http://localhost:4000/health.
 7. Sign in with Google. Configure the server admin allowlist with configure-admin.bat or .env. See [admin access and product management](docs/ADMIN-SETUP.md).

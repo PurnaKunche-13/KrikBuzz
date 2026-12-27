@@ -26,7 +26,9 @@ test('split roles fail closed on incomplete config', () => {
   };
   checkConfig({});
   assert.throws(() => checkConfig({ RENDER: 'true' }));
-  assert.throws(() => checkConfig({ ...common, KB_ROLE: 'worker' }));
+  assert.throws(() => checkConfig({ ...common, KB_ROLE: 'worker', REDIS_URL: '' }));
+  // Worker still serves the simulator without a real-provider token.
+  checkConfig({ ...common, KB_ROLE: 'worker' });
   checkConfig({ ...common, KB_ROLE: 'worker', SPORTMONKS_API_TOKEN: 'test' });
   const api = {
     ...common,
@@ -93,10 +95,10 @@ test('combined trial runs both the web API and cricket feed with complete settin
     SPORTMONKS_API_TOKEN: 'test',
   };
   checkConfig(env);
+  checkConfig({ ...env, SPORTMONKS_API_TOKEN: '' });
   for (const key of [
     'WEB_ORIGINS',
     'ADMIN_EMAILS',
-    'SPORTMONKS_API_TOKEN',
     'REDIS_URL',
     'DATABASE_URL',
     'SUPABASE_URL',

@@ -79,3 +79,21 @@ Features 1, 2, 5, 7 and 41 add live match-list broadcasts, recent delivery data,
 
 ## v0.11
 Live score, live commentary and event infrastructure now separate most headline requests from heavy scorecard downloads. The provider and deployment still determine actual end-to-end latency. See SPEED.md. All prior feature classifications remain unchanged.
+
+## v0.19.2 hybrid match centre
+All 42 feature entries and the reward store remain in the project. No historical
+feature or user data was deleted. Existing dark/light responsive shell, sidebar,
+admin controls, OAuth, and social/game/AI feature modules remain in place.
+
+- 1–7, 12, 16, 38, 40–41: automatic preference for a fresh live Sportmonks
+  match, with an always-running, clearly labelled fictional simulator when none
+  is available. Detailed simulator statistics, inning/over reports, and the
+  existing sequenced event log support the same match centre.
+- 12, 40: real third-recorded-delivery practice predictions and the existing
+  wallet; simulated next-over contract ranking points are non-redeemable.
+- 28–30, 33, 35, 37: match chat, Ask the Match and innings summary panels are
+  present in both modes; static preview/offline score answers do not call a
+  remote AI or create records. Voice support still depends on the browser.
+- 42: canonical simulator appears in existing admin fixture management.
+  Production builds, hosted load/latency, provider, OAuth and database
+  connectivity must be verified independently; see HYBRID-MATCH-CENTRE.md.

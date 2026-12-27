@@ -35,7 +35,7 @@ import { Db, lockMatch, lockUser } from './db';
 import { OUTCOMES, BALL_INTERVAL, MAX_BALLS, initialScore } from './engine';
 import type { Score } from '@krikbuzz/contracts';
 import { Prisma } from '@prisma/client';
-import { cricketMode, matchSource } from './data-mode';
+import { cricketMode, matchVisibility } from './data-mode';
 import { randomUUID } from 'node:crypto';
 import { parse, uniqueError } from './security';
 @Controller('predictions')
@@ -506,7 +506,7 @@ export class AdminController {
         orderBy: { createdAt: 'desc' },
       }),
       this.db.match.findMany({
-        where: { source: matchSource() },
+        where: matchVisibility(),
         select: {
           id: true,
           name: true,
@@ -810,7 +810,7 @@ export class AdminController {
       await lockMatch(tx, id);
       if (
         !(await tx.match.findFirst({ where: { id, source: 'demo' } })) ||
-        cricketMode() !== 'demo'
+        (cricketMode() !== 'demo' && id !== 'demo')
       )
         throw new BadRequestException('Real fixtures cannot be simulated or paused.');
       const m = await tx.match.update({
