@@ -13,7 +13,7 @@ services:
     region: singapore
     plan: 1c-2g
     buildCommand: npm ci --include=dev && npm run build -w @krikbuzz/api
-    preDeployCommand: cd apps/api && ../../node_modules/.bin/prisma migrate deploy
+    preDeployCommand: cd apps/api && node scripts/migrate-deploy.cjs
     startCommand: node apps/api/dist/main.js
     healthCheckPath: /health
     envVars:
@@ -31,6 +31,8 @@ services:
           name: krikbuzz-cache
           property: connectionString
       - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
         sync: false
       - key: SUPABASE_URL
         sync: false

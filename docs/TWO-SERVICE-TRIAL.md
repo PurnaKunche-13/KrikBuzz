@@ -8,7 +8,7 @@ Keep https://krikbuzz-1n1v.onrender.com as the website. The earlier krikbuzz-q0w
 
 | Variable | Source |
 |---|---|
-| DATABASE_URL | Supabase session pooler on port 5432 with the same schema as local, URL-encoded password and sslmode=require |
+| DATABASE_URL | Supabase transaction pooler on port 6543 with same schema as local, URL-encoded password, sslmode=require, pgbouncer=true and connection_limit=3; configure DIRECT_URL for session port 5432 or direct access |
 | SUPABASE_URL | Supabase project HTTPS URL |
 | SUPABASE_PUBLISHABLE_KEY | Public sb_publishable_ key |
 | ADMIN_EMAILS | Your authorized Google account email |

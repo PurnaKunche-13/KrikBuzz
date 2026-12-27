@@ -1,7 +1,15 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { PrismaClient, Prisma } from '@prisma/client';
+const { runtimeDatabaseUrl } = require('../scripts/database-urls.cjs') as {
+  runtimeDatabaseUrl: (value: string) => string;
+};
 @Injectable()
 export class Db extends PrismaClient implements OnModuleDestroy {
+  constructor() {
+    const value = process.env.DATABASE_URL;
+    super(value ? { datasourceUrl: runtimeDatabaseUrl(value) } : undefined);
+  }
+
   async onModuleDestroy() {
     await this.$disconnect();
   }

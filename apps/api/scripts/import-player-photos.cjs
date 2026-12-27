@@ -1,6 +1,7 @@
 // Run from the API workspace with a trusted Sportmonks player export.
 const fs = require('node:fs');
 const { PrismaClient } = require('@prisma/client');
+const { runtimeDatabaseUrl } = require('./database-urls.cjs');
 const normalize = (value) => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
 const key = (name, country) => JSON.stringify([normalize(name), normalize(country)]);
 
@@ -21,7 +22,9 @@ async function main() {
     previous.push(url);
     index.set(id, previous);
   }
-  const db = new PrismaClient();
+  const db = new PrismaClient({
+    datasourceUrl: runtimeDatabaseUrl(process.env.DATABASE_URL),
+  });
   try {
     const players = await db.cricketPlayer.findMany({ where: { photoUrl: '', archivedAt: null } });
     let matched = 0;

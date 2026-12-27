@@ -15,7 +15,7 @@ RUN npm run build -w @krikbuzz/api
 WORKDIR /app/apps/api
 ENV NODE_ENV=production
 EXPOSE 4000
-CMD ["sh","-c","npx prisma migrate deploy && node dist/main.js"]
+CMD ["sh","-c","node scripts/migrate-deploy.cjs && exec node dist/main.js"]
 FROM dependencies AS web
 ARG NEXT_PUBLIC_API_URL=http://localhost:4000
 ARG NEXT_PUBLIC_SUPABASE_URL

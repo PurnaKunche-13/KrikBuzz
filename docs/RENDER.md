@@ -13,7 +13,7 @@ This Blueprint provisions three paid Node services and a paid private Redis-comp
 
 | Variable | Service | Value |
 |---|---|---|
-| DATABASE_URL | API | Supabase session pooler on port 5432 with URL-encoded password and query parameters schema=krikbuzz&sslmode=require&connection_limit=5&pool_timeout=10 |
+| DATABASE_URL | API | Supabase transaction pooler on port 6543 with URL-encoded password, existing schema, sslmode=require, pgbouncer=true and connection_limit=3; configure DIRECT_URL on API for migrations using session port 5432 or direct access |
 | SUPABASE_URL | API | Project URL beginning with https:// |
 | SUPABASE_PUBLISHABLE_KEY | API | Public key beginning with sb_publishable_ |
 | ADMIN_EMAILS | API | Comma-separated verified Google addresses |

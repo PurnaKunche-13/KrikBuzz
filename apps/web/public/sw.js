@@ -1,4 +1,4 @@
-const CACHE = 'krikbuzz-shell-v0.19.0';
+const CACHE = 'krikbuzz-shell-v0.19.1';
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches

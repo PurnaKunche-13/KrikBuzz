@@ -1,4 +1,6 @@
-# Krikbuzz Live — v0.19.0
+# Krikbuzz Live — v0.19.1
+
+**Database startup recovery:** See [DATABASE-POOL-RECOVERY](docs/DATABASE-POOL-RECOVERY.md) for Supabase session exhaustion and Render settings.
 
 **Existing Render website** — Follow [START-HERE.md](START-HERE.md) for one Docker service. The split-service options below are alternatives.
 
@@ -63,14 +65,14 @@ See [Reward photo upload](docs/REWARD-IMAGE-UPLOAD.md). New product images use 6
 ## Troubleshooting
 - Check Docker is running and ports 3000/4000 are free.
 - Logs: docker compose logs --tail=100 api web redis
-- DB failure: use Supabase session pooler with correct password, private schema, SSL and reachable connection.
+- DB failure: use the Supabase transaction pooler for runtime and a reachable session/direct URL for migration; preserve the existing schema and credentials.
 - Login failure: ensure authorized origins, exact callback URL, enabled Google provider/test account and project publishable key. Rebuild after changing public variables.
 - No match data: verify the Sportmonks token, plan, sync status and coverage. Data is not fabricated.
 - Admin denial: check ADMIN_EMAILS on the server and restart. Do not share secrets.
 - See docs/SUPABASE-GOOGLE.md for upgrading existing data, docs/REAL-DATA.md for provider details, and docs/PRODUCTION.md for unverified scaling targets.
 
 ## Development
-Node 22+, npm ci, npm run build. For a Dockerless launch supply environment variables to both processes (DATABASE_URL, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, ADMIN_EMAILS, REDIS_URL, SPORTMONKS_API_TOKEN and NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, NEXT_PUBLIC_API_URL). Run Prisma migrate deploy in apps/api, then npm run start -w @krikbuzz/api and npm run dev -w @krikbuzz/web. Root .env is read by Compose, not automatically loaded by each workspace.
+Node 22+, npm ci, npm run build. For a Dockerless launch supply environment variables to both processes (DATABASE_URL, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, ADMIN_EMAILS, REDIS_URL, SPORTMONKS_API_TOKEN and NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, NEXT_PUBLIC_API_URL). Run npm run db:deploy from the repository root, then npm run start -w @krikbuzz/api and npm run dev -w @krikbuzz/web. Root .env is read by Compose, not automatically loaded by each workspace.
 Unit test source is included; npm test. The smoke test needs a disposable demo database and an already signed-in fan token (SMOKE_FAN_TOKEN); do not use it with a production database. No live service or production scale tests are claimed. See docs/VALIDATION.md.
 
 One million concurrent users and sub-second delivery are engineering targets, not verified capabilities.

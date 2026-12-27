@@ -18,7 +18,7 @@ In Render choose New → Blueprint, connect the same repository and set **Bluepr
 
 Enter these five values in the Blueprint prompts using your existing local configuration.
 
-- DATABASE_URL — Supabase session pooler, port 5432. Use the same private schema and migration history. Example query parameters are ?schema=krikbuzz&sslmode=require&connection_limit=5&pool_timeout=10. Check docs/SUPABASE-GOOGLE.md before migrating an existing database.
+- DATABASE_URL — Supabase transaction pooler, port 6543, same existing database/schema. Set pgbouncer=true and connection_limit=3. Set DIRECT_URL to the session pooler on port 5432 or a reachable direct endpoint with the same schema. See docs/DATABASE-POOL-RECOVERY.md.
 - SUPABASE_URL — your project HTTPS URL.
 - SUPABASE_PUBLISHABLE_KEY — public sb_publishable_ key.
 - ADMIN_EMAILS — verified admin Google email.

@@ -10,7 +10,7 @@ This release uses hosted Supabase PostgreSQL as the application database and Sup
    REVOKE ALL ON SCHEMA krikbuzz FROM anon, authenticated;
    ```
    Do not add krikbuzz to the Data API exposed schemas. The NestJS server uses Prisma; clients never directly query application tables.
-3. From Connect, copy the **Session pooler** connection string (port 5432; useful for IPv4 Docker hosts). Replace the database password placeholder with your URL-encoded password and append `?schema=krikbuzz&sslmode=require` (if a query parameter is already present, append with &). Use this as DATABASE_URL. Prisma migrations run automatically on Docker startup. Do not use the transaction-mode pooler for migrations.
+3. From Connect, copy the **Transaction pooler** (port 6543) for DATABASE_URL and **Session pooler** (port 5432) for DIRECT_URL. Use the same URL-encoded password and existing database/schema. For a new project created above, set schema=krikbuzz on both; for an existing project preserve its existing schema instead. Use sslmode=require, pgbouncer=true and connection_limit=3 on DATABASE_URL; use sslmode=require and connection_limit=1 on DIRECT_URL. Docker startup runs migrations through DIRECT_URL. See [database-pool recovery](DATABASE-POOL-RECOVERY.md).
 4. From the project settings copy the project URL and publishable key (or legacy anon key). Never use a service-role/secret key in frontend public variables.
 
 ## 2. Google OAuth
@@ -28,7 +28,8 @@ Official guidance:
 ## 3. Configure and run on Windows
 Run setup.bat to generate/open .env. Example (replace all placeholders):
 ```dotenv
-DATABASE_URL=postgresql://postgres.PROJECT_REF:PASSWORD@POOLER_HOST:5432/postgres?schema=krikbuzz&sslmode=require
+DATABASE_URL=postgresql://postgres.PROJECT_REF:PASSWORD@POOLER_HOST:6543/postgres?schema=krikbuzz&sslmode=require&pgbouncer=true&connection_limit=3
+DIRECT_URL=postgresql://postgres.PROJECT_REF:PASSWORD@POOLER_HOST:5432/postgres?schema=krikbuzz&sslmode=require&connection_limit=1
 SUPABASE_URL=https://PROJECT_REF.supabase.co
 SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
 ADMIN_EMAILS=your-google-email@example.com
