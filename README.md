@@ -1,4 +1,6 @@
-# Krikbuzz Live — v0.19.2
+# Krikbuzz Live — v0.19.3
+
+**v0.19.3:** The admin control centre now supports administrator email/password sign-in directly at /admin alongside Google OAuth. Existing account roles and password hashes are preserved; no migration is required.
 
 **v0.19.2:** Hybrid real-cricket and named-player simulator match centre. Automatically selects a fresh real match when available; otherwise the server-run demo with next-over predictions. Read-only preview when the API is unavailable. See [hybrid match centre](docs/HYBRID-MATCH-CENTRE.md).
 

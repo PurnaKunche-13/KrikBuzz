@@ -100,3 +100,11 @@ Read-only production audit of v0.14.1 at krikbuzz-yidd.onrender.com:
   official feed, Google OAuth session, real delivery timing, cross-replica
   persistence, physical mobile device or million-user load test was performed.
   Build and mocked integration checks do not establish a production SLA.
+
+## v0.19.3 administrator sign-in
+- Prisma client generation, NestJS production TypeScript build, Next.js optimized compilation and frontend type checking passed on Node 24. The existing schema and migration files are byte-for-byte unchanged.
+- 8 authentication unit tests passed, including valid email/password admin, rejection of fan credentials in admin-only mode, suspended accounts, and existing Google identity/allowlist rules.
+- Admin sign-in render check passed: both login options, busy controls, no admin signup, and unchanged fan registration. Modified TypeScript, TSX, JS and CSS passed Prettier.
+- Existing HTTP contract integration with database/Redis doubles passed, including administrator email login, fan rejection in admin-only mode, normal fan login, protected simulation route, ordered replay, 50 localhost WebSocket clients and chat. Hybrid API, match-selection/score tests (1,000 simulated deliveries), navigation/render checks and 3 deployment-check tests also passed.
+- No existing source file was removed. The separate test-account SQL is not included and no test credentials or secret values are shipped in the application.
+- Real Google OAuth, hosted email/password login, production Supabase and deployment require verification with the owner’s own configuration. No production load testing performed.

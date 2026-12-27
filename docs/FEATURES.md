@@ -97,3 +97,6 @@ admin controls, OAuth, and social/game/AI feature modules remain in place.
 - 42: canonical simulator appears in existing admin fixture management.
   Production builds, hosted load/latency, provider, OAuth and database
   connectivity must be verified independently; see HYBRID-MATCH-CENTRE.md.
+
+## v0.19.3 admin sign-in
+All 42 feature areas and the existing reward store are retained. Feature 39/42: /admin supports both authorized local email/password login and Google OAuth, with the same server-side role/suspension guard. The admin form exposes no signup. No schema changes.

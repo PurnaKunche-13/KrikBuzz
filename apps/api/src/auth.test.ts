@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AuthService } from './auth';
+import { hashEmailPassword } from './email-auth';
 const verified = {
   id: 'google-uuid',
   email: 'fan@example.test',
@@ -130,5 +131,47 @@ test('configured subject does not bypass confirmed Google account requirement', 
   await assert.rejects(
     x.auth.authenticate('Bearer test'),
     /Verified Google sign-in required/,
+  );
+});
+
+test('administrator-only email login rejects valid fan credentials without creating an admin session', async (t) => {
+  const prior = process.env.AUTH_JWT_SECRET;
+  const mode = process.env.CRICKET_DATA_MODE;
+  process.env.AUTH_JWT_SECRET =
+    'temporary-test-signing-secret-with-more-than-32-characters';
+  process.env.CRICKET_DATA_MODE = 'demo';
+  t.after(() => {
+    if (prior === undefined) delete process.env.AUTH_JWT_SECRET;
+    else process.env.AUTH_JWT_SECRET = prior;
+    if (mode === undefined) delete process.env.CRICKET_DATA_MODE;
+    else process.env.CRICKET_DATA_MODE = mode;
+  });
+  const password = 'test-only-password';
+  const hash = await hashEmailPassword(password);
+  const row = {
+    ...existing,
+    passwordHash: hash,
+    authSubject: null,
+  };
+  const auth = new AuthService({
+    user: { findUnique: async () => row },
+  } as any);
+  await assert.rejects(
+    auth.login({ email: row.email, password, adminOnly: true }),
+    /Administrator access required/,
+  );
+  assert.equal((await auth.login({ email: row.email, password })).user.role, 'FAN');
+  row.role = 'ADMIN';
+  const signedIn = await auth.login({ email: row.email, password, adminOnly: true });
+  assert.equal(signedIn.user.role, 'ADMIN');
+  assert.equal((await auth.authenticate('Bearer ' + signedIn.token)).role, 'ADMIN');
+  row.suspended = true;
+  await assert.rejects(
+    auth.login({ email: row.email, password, adminOnly: true }),
+    /Account suspended/,
+  );
+  await assert.rejects(
+    auth.authenticate('Bearer ' + signedIn.token),
+    /Account suspended/,
   );
 });

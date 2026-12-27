@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { User, MatchView, PlatformUpdate } from '@krikbuzz/contracts';
 import { AdminExpansion } from '../features';
+import { AdminSignIn } from '../admin-sign-in';
 import { AdminQuiz, AdminSquads } from '../community-widgets';
 import {
   CricketManagement,
@@ -35,11 +36,12 @@ type Overview = {
 };
 type Access = {
   email: string;
-  subject: string;
-  reason: string;
+  subject?: string;
+  reason?: string;
+  method?: 'email' | 'google';
   role: string;
-  emailAllowed: boolean;
-  googleEmailVerified: boolean;
+  emailAllowed?: boolean;
+  googleEmailVerified?: boolean;
 };
 const emptyReward: Reward = {
   id: '',
@@ -403,52 +405,58 @@ export default function AdminPage() {
       {!ready ? (
         <p>Checking session…</p>
       ) : !token ? (
-        <section className="panel inner authbox">
-          <h2>Administrator sign-in</h2>
-          <p>Use your authorized Google account.</p>
-          <button className="primary" disabled={!!authWork} onClick={login}>
-            {authWork === 'login' ? 'Opening Google…' : 'Continue with Google'}
-          </button>
-        </section>
+        <AdminSignIn googleBusy={authWork === 'login'} onGoogleSignIn={login} />
       ) : denied ? (
         <section className="panel inner access-panel">
           <h2>Administrator access required</h2>
           <p className="muted">
-            Your Google session is signed in, but administration requires an account
+            Your signed-in account does not have administrator access. Use an account
             authorized by the server owner.
           </p>
           {access && (
             <div className="access-info">
-              <small>Signed-in Google account</small>
+              <small>Signed-in account</small>
               <b>{access.email}</b>
               <small>Access check</small>
               <strong>
-                {access.reason === 'EMAIL_NOT_ALLOWED'
-                  ? 'This email is not in the administrator allowlist.'
-                  : access.reason === 'GOOGLE_EMAIL_NOT_VERIFIED'
-                    ? 'The email is listed, but Google verification metadata was not confirmed.'
-                    : 'Account configuration needs to be rechecked.'}
+                {access.method === 'email' || token.startsWith('kb1.')
+                  ? 'This email/password account is not authorized as an administrator.'
+                  : access.reason === 'EMAIL_NOT_ALLOWED'
+                    ? 'This email is not in the administrator allowlist.'
+                    : access.reason === 'GOOGLE_EMAIL_NOT_VERIFIED'
+                      ? 'The email is listed, but Google verification metadata was not confirmed.'
+                      : 'Account configuration needs to be rechecked.'}
               </strong>
             </div>
           )}
-          <h3>If this is your project</h3>
-          <ol className="admin-steps">
-            <li>
-              Run <code>configure-admin.bat</code> in the extracted project folder.
-            </li>
-            <li>
-              Enter your exact Google email shown above. The script saves your server
-              allowlist and restarts the API.
-            </li>
-            {access?.reason === 'GOOGLE_EMAIL_NOT_VERIFIED' && (
-              <li>
-                Verify your own user in Supabase Authentication → Users, then enter that
-                account’s exact UUID in the optional prompt. Never use a UUID supplied by
-                someone else.
-              </li>
-            )}
-            <li>Click Retry access after the API restarts.</li>
-          </ol>
+          {token.startsWith('kb1.') ? (
+            <p className="muted">
+              Sign out and use an existing administrator email/password account or your
+              authorized Google account. Fan accounts cannot grant themselves
+              administrator access.
+            </p>
+          ) : (
+            <>
+              <h3>If this is your project</h3>
+              <ol className="admin-steps">
+                <li>
+                  Run <code>configure-admin.bat</code> in the extracted project folder.
+                </li>
+                <li>
+                  Enter your exact Google email shown above. The script saves your server
+                  allowlist and restarts the API.
+                </li>
+                {access?.reason === 'GOOGLE_EMAIL_NOT_VERIFIED' && (
+                  <li>
+                    Verify your own user in Supabase Authentication → Users, then enter
+                    that account’s exact UUID in the optional prompt. Never use a UUID
+                    supplied by someone else.
+                  </li>
+                )}
+                <li>Click Retry access after the API restarts.</li>
+              </ol>
+            </>
+          )}
           <div className="actions">
             <button
               className="primary"

@@ -213,6 +213,7 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
     const admin = await ok('/auth/login', {
       email: process.env.AUTH_ADMIN_EMAIL,
       password: process.env.AUTH_ADMIN_PASSWORD,
+      adminOnly: true,
     });
     // Unique IDs and no client-selected role.
     const fan = await ok('/auth/signup', {
@@ -229,6 +230,30 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.equal(fan.user.role, 'FAN');
     assert.equal(admin.user.role, 'ADMIN');
     assert.ok(!fan.user.passwordHash);
+    assert.equal(
+      (
+        await call('/auth/login', {
+          email: fan.user.email,
+          password: 'password123',
+          adminOnly: true,
+        })
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await ok('/auth/login', {
+          email: fan.user.email,
+          password: 'password123',
+        })
+      ).user.role,
+      'FAN',
+    );
+    assert.equal(
+      (await ok('/auth/admin-access', undefined, admin.token)).method,
+      'email',
+    );
+
     assert.equal(
       (await call('/auth/login', { email: fan.user.email, password: 'wrong' })).status,
       401,

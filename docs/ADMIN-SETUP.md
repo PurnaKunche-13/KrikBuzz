@@ -1,4 +1,9 @@
-# Admin control centre — v0.9
+# Admin control centre
+
+## v0.19.3: sign in directly with email/password or Google
+Open /admin. Use an existing authorized local email/password admin or click Continue with Google. Local email/password login requires the existing private AUTH_JWT_SECRET (32+ characters), and the account must have the database ADMIN role and be unsuspended. The email-only admin form cannot create an account or change a role. Google users still require a confirmed identity and the owner-controlled allowlist. A Google-only identity cannot be converted into an email/password account by the sign-in form. The previous test-account seed SQL is optional for a private test database; it does not belong in a public production deployment and is not included in the source archive. No migration, password reset, or changes to the existing administrator allowlist are needed.
+
+## Earlier Google administrator setup
 ## Fix "Administrator access required"
 The screenshot's 403 means the authenticated user was rejected by the server's administrator guard. It does not by itself establish whether the email is missing, Google identity metadata is incomplete, or the account is suspended. The updated /admin screen shows the authenticated account's email and explains allowlist/verification failures. No fan can grant itself admin privileges through a browser.
 
@@ -20,7 +25,7 @@ Use comma-separated exact emails for more than one administrator. Edit privately
 ### Optional immutable subject allowlist
 If Supabase returns a confirmed account and linked Google identity but does not supply matching verified Google identity email metadata, the normal email route refuses admin access. The project owner may independently verify their **own** Supabase Authentication > Users account (email, project and Google identity) and copy its unique **User UID**. Add that UUID to ADMIN_USER_IDS in the server .env, or use the optional configure-admin.bat prompt. Do not use IDs supplied by another person; authorizing an ID grants that Auth account administrator access. A valid Supabase session, confirmed email and linked Google identity are still required. Never share API keys, OAuth secrets or database passwords. Remove revoked admins from both allowlists and recreate the API service; the stored role is recalculated per authenticated request.
 
-If both allowlists are empty, all otherwise valid users are fans; no administrator is silently seeded. Keep only Google authentication enabled for this app. The backend has no endpoint to grant oneself administrator privileges. The diagnostic is only accessible to the authenticated account and does not disclose other authorized accounts.
+If both Google allowlists are empty, otherwise valid Google users are fans; any local email/password administrators must be explicitly provisioned. For the Google method, keep the existing allowlist and confirmation requirements. The separate email/password login is limited to existing local accounts with server-assigned roles. The backend has no endpoint to grant oneself administrator privileges. The diagnostic is only accessible to the authenticated account and does not disclose other authorized accounts.
 
 ## Dashboard
 - **Overview:** recent user/order metrics and catalogue counts.

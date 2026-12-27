@@ -126,7 +126,7 @@ export class AuthService {
       uniqueError(e);
     }
   }
-  async login(p: { email: string; password: string }) {
+  async login(p: { email: string; password: string; adminOnly?: boolean }) {
     const row = await this.db.user.findUnique({
       where: { email: p.email.toLowerCase() },
     });
@@ -137,6 +137,8 @@ export class AuthService {
     )
       throw new UnauthorizedException('Invalid email or password');
     if (row.suspended) throw new ForbiddenException('Account suspended');
+    if (p.adminOnly && row.role !== 'ADMIN')
+      throw new ForbiddenException('Administrator access required');
     const { id, email, name, role, points } = row;
     return {
       token: issueEmailToken(id),
@@ -321,6 +323,7 @@ export class AuthController {
       z.object({
         email: z.string().email().max(254),
         password: z.string().min(1).max(128),
+        adminOnly: z.boolean().optional(),
       }),
       body,
     );
@@ -331,6 +334,11 @@ export class AuthController {
     return this.auth.publicProfile(user);
   }
   @Get('admin-access') @UseGuards(AuthGuard) access(@Req() req: AuthRequest) {
-    return { role: req.user.role, ...req.user.adminAccess };
+    return {
+      role: req.user.role,
+      email: req.user.email,
+      method: req.user.adminAccess ? 'google' : 'email',
+      ...req.user.adminAccess,
+    };
   }
 }

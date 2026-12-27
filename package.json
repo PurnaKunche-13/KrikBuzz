@@ -1,6 +1,6 @@
 {
   "name": "krikbuzz-live",
-  "version": "0.19.2",
+  "version": "0.19.3",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -27,6 +27,7 @@
     "test:community-http": "node tests/community-http.cjs",
     "test:community-ui": "node --import tsx tests/community-render.cjs",
     "test:sidebar": "node --import tsx tests/navigation-render.cjs",
+    "test:admin-login": "node --import tsx tests/admin-sign-in-render.cjs",
     "check:source": "node tests/source-consistency.cjs",
     "test:cricket-http": "node tests/cricket-http.cjs",
     "test:cricket-ui": "node --import tsx tests/cricket-render.cjs",
