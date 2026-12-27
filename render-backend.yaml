@@ -40,6 +40,10 @@ services:
         sync: false
       - key: AUTH_JWT_SECRET
         generateValue: true
+      - key: AUTH_ADMIN_EMAIL
+        sync: false
+      - key: AUTH_ADMIN_PASSWORD
+        sync: false
       - key: ADMIN_EMAILS
         sync: false
       - key: WEB_ORIGINS

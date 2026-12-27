@@ -106,3 +106,22 @@ test('combined trial runs both the web API and cricket feed with complete settin
   ])
     assert.throws(() => checkConfig({ ...env, [key]: '' }));
 });
+
+test('real API permits a dedicated local administrator without a Google admin allowlist', () => {
+  const env = {
+    RENDER: 'true',
+    KB_ROLE: 'combined',
+    CRICKET_DATA_MODE: 'real',
+    DATABASE_URL: 'postgresql://test/db',
+    REDIS_URL: 'redis://test',
+    SUPABASE_URL: 'https://test.invalid',
+    SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+    WEB_ORIGINS: 'https://test.invalid',
+    AUTH_ADMIN_EMAIL: 'owner@example.test',
+    AUTH_ADMIN_PASSWORD: 'test-password-1234',
+    AUTH_JWT_SECRET: 'local-admin-test-secret-with-at-least-32-characters',
+  };
+  checkConfig(env);
+  assert.throws(() => checkConfig({ ...env, AUTH_ADMIN_PASSWORD: '' }), /Configure both/);
+  assert.throws(() => checkConfig({ ...env, AUTH_JWT_SECRET: '' }), /AUTH_JWT_SECRET/);
+});

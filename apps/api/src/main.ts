@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './load-env';
 import 'reflect-metadata';
 import { Module, Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { NestFactory, APP_GUARD } from '@nestjs/core';
@@ -38,7 +38,7 @@ class Health {
         await Promise.all([this.db.$queryRaw`SELECT 1`, this.fast.ping()]);
         return {
           status: 'ok',
-          release: '0.19.3',
+          release: '0.19.4',
           deployment: process.env.KB_SINGLE_SITE === 'true' ? 'combined' : 'api',
         };
       } catch {
@@ -118,7 +118,8 @@ async function main() {
       next();
     });
   const db = app.get(Db);
-  await app.get(AuthService).provisionAdmin();
+  const adminStatus = await app.get(AuthService).provisionAdmin();
+  console.info('Local administrator provisioning: ' + adminStatus);
   if (cricketMode() === 'demo')
     for (const reward of [
       {

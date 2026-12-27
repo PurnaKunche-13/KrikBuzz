@@ -1,5 +1,6 @@
 import Redis from 'ioredis';
 import { randomUUID } from 'node:crypto';
+import { configuredAdminCredentials } from './email-auth';
 import { setTimeout as delay } from 'node:timers/promises';
 export const isApi = () => process.env.KB_ROLE === 'api';
 export const isWorker = () => process.env.KB_ROLE === 'worker';
@@ -26,7 +27,8 @@ export function checkConfig(env: NodeJS.ProcessEnv) {
       if (!origin.startsWith('https://') || new URL(origin).origin !== origin)
         throw Error('WEB_ORIGINS needs exact HTTPS origins without trailing slash');
     }
-    if (!demo && !env.ADMIN_USER_IDS?.trim() && !env.ADMIN_EMAILS?.trim())
+    const localAdmin = configuredAdminCredentials(env);
+    if (!demo && !localAdmin && !env.ADMIN_USER_IDS?.trim() && !env.ADMIN_EMAILS?.trim())
       throw Error('Missing admin allowlist');
     if (
       !demo &&

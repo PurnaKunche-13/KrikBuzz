@@ -100,3 +100,7 @@ admin controls, OAuth, and social/game/AI feature modules remain in place.
 
 ## v0.19.3 admin sign-in
 All 42 feature areas and the existing reward store are retained. Feature 39/42: /admin supports both authorized local email/password login and Google OAuth, with the same server-side role/suspension guard. The admin form exposes no signup. No schema changes.
+
+## v0.19.4 administrator credentials
+
+All 42 entries and the reward store remain unchanged. Local admin provisioning now supports environment-driven password synchronization and session revocation, with a shared password visibility toggle for admin/fan sign-in.

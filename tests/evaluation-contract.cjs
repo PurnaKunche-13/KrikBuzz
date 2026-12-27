@@ -82,6 +82,11 @@ const db = {
         : row;
     },
     findMany: async ({ where }) => users.filter((u) => eq(u, where)),
+    updateMany: async ({ where, data }) => {
+      const affected = users.filter((u) => eq(u, where));
+      affected.forEach((u) => Object.assign(u, data));
+      return { count: affected.length };
+    },
   },
   ballEvent: {
     create: async ({ data }) => dataOf(balls, data),
@@ -210,11 +215,32 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
       return r.data;
     };
     await app.get(AuthService).provisionAdmin();
+    const originalAdmin = await ok('/auth/login', {
+      email: process.env.AUTH_ADMIN_EMAIL,
+      password: process.env.AUTH_ADMIN_PASSWORD,
+      adminOnly: true,
+    });
+    const oldPassword = process.env.AUTH_ADMIN_PASSWORD;
+    process.env.AUTH_ADMIN_PASSWORD = 'rotated-integration-password';
+    assert.equal(await app.get(AuthService).provisionAdmin(), 'password synchronized');
+    assert.equal(
+      (
+        await call('/auth/login', {
+          email: process.env.AUTH_ADMIN_EMAIL,
+          password: oldPassword,
+          adminOnly: true,
+        })
+      ).status,
+      401,
+    );
+    assert.equal((await call('/auth/me', undefined, originalAdmin.token)).status, 401);
     const admin = await ok('/auth/login', {
       email: process.env.AUTH_ADMIN_EMAIL,
       password: process.env.AUTH_ADMIN_PASSWORD,
       adminOnly: true,
     });
+    assert.equal(admin.user.id, originalAdmin.user.id);
+    assert.equal((await ok('/auth/admin-access', undefined, admin.token)).role, 'ADMIN');
     // Unique IDs and no client-selected role.
     const fan = await ok('/auth/signup', {
       email: 'fan@example.test',

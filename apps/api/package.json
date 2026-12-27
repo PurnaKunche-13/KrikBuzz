@@ -1,6 +1,6 @@
 {
   "name": "@krikbuzz/api",
-  "version": "0.19.3",
+  "version": "0.19.4",
   "private": true,
   "scripts": {
     "generate": "prisma generate --schema=prisma/schema.prisma",

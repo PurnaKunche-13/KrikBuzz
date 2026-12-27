@@ -1,7 +1,38 @@
 # Admin control centre
 
+## v0.19.4: configured administrator and password visibility
+
+Add the following **private backend** variables in the existing Render web service (combined deployment) or API service (split deployment). For Docker locally, use the project's root .env. Replace the placeholders with your own values; never commit actual secrets.
+
+```dotenv
+AUTH_ADMIN_EMAIL=owner@example.test
+AUTH_ADMIN_PASSWORD=replace-with-a-unique-strong-password
+AUTH_JWT_SECRET=replace-with-a-private-random-signing-secret
+```
+
+- Preserve your existing AUTH_JWT_SECRET if it is at least 32 bytes. For a new secret use `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`.
+- Save the environment and **redeploy** the latest source. The API creates a missing local administrator, verifies an unchanged password, or updates only the password hash of an existing unsuspended local ADMIN. A previously stored password is not required.
+- A collision with a FAN, a Google-linked identity, or a suspended administrator is rejected. Choose a new dedicated email or review the account through an authorized administrator; do not convert a public fan account to an administrator implicitly.
+- Password length must be 12–128 characters. Email is trimmed and normalized to lowercase; passwords are case-sensitive and are never trimmed.
+- Render logs will show `Local administrator provisioning: created`, `ready`, or `password synchronized`. If they show `not configured`, the variables were not passed to the API. A startup failure explains an incomplete configuration or account conflict without logging secrets. Confirm /api/health reports release 0.19.4 before attempting login; a failed rolling deployment may leave an older version serving the site.
+- Sign in at /admin. Use the eye button to show/hide the input. It is masked by default, and automatically masked on submit. Google OAuth and the existing ADMIN_EMAILS/ADMIN_USER_IDS allowlists remain supported separately.
+- A configured local admin can be used without a Google administrator allowlist. The application still needs its existing Supabase settings for Google sign-in in real mode.
+- The rotation changes only the hash and invalidates prior local administrator tokens. Existing pre-0.19.4 local administrator sessions must sign in again; fan and Google sessions are not changed. No database migration or test-user seed is necessary.
+- For multiple API replicas, apply the same private environment to every replica before restarting. Do not keep a replica restarting with old credentials. Removing the environment keys does not delete a provisioned database account; revoke it using authorized admin controls. Use a unique strong password and rotate any password exposed in a screenshot.
+- Windows: edit .env in the new project folder then run run-app.bat. Render: save environment changes with a redeploy. Do not put these secrets in frontend environment variables.
+
+For a private database diagnosis, run this read-only query in Supabase SQL Editor after replacing the email:
+
+```sql
+SELECT "email", "role", "suspended", ("authSubject" IS NOT NULL) AS google_linked
+FROM public."User"
+WHERE lower("email") = lower('owner@example.test');
+```
+
+No returned row means the local administrator has not been provisioned. Do not select or share password hashes.
+
 ## v0.19.3: sign in directly with email/password or Google
-Open /admin. Use an existing authorized local email/password admin or click Continue with Google. Local email/password login requires the existing private AUTH_JWT_SECRET (32+ characters), and the account must have the database ADMIN role and be unsuspended. The email-only admin form cannot create an account or change a role. Google users still require a confirmed identity and the owner-controlled allowlist. A Google-only identity cannot be converted into an email/password account by the sign-in form. The previous test-account seed SQL is optional for a private test database; it does not belong in a public production deployment and is not included in the source archive. No migration, password reset, or changes to the existing administrator allowlist are needed.
+Open /admin. Use an existing authorized local email/password admin or click Continue with Google. Local email/password login requires the existing private AUTH_JWT_SECRET (32+ characters), and the account must have the database ADMIN role and be unsuspended. The email-only admin form cannot create an account or change a role. Google users still require a confirmed identity and the owner-controlled allowlist. A Google-only identity cannot be converted into an email/password account by the sign-in form. The previous test-account seed SQL is optional for a private test database; it does not belong in a public production deployment and is not included in the source archive. No migration or changes to the existing administrator allowlist are needed.
 
 ## Earlier Google administrator setup
 ## Fix "Administrator access required"

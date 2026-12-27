@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { z } from 'zod';
 const derive = promisify(scrypt);
 const prefix = 'kb1.';
 function secret() {
@@ -36,16 +37,26 @@ export async function checkEmailPassword(password: string, hash: string) {
 function signature(payload: string) {
   return createHmac('sha256', secret()).update(payload).digest('base64url');
 }
-export function issueEmailToken(id: string) {
+type EmailSession = { sub: string; exp: number; passwordBinding?: string };
+function bindPassword(hash: string) {
+  return createHmac('sha256', secret())
+    .update('local-admin-password:' + hash)
+    .digest('base64url');
+}
+export function issueEmailToken(id: string, adminPasswordHash?: string) {
   const payload = Buffer.from(
-    JSON.stringify({ sub: id, exp: Math.floor(Date.now() / 1000) + 86400 }),
+    JSON.stringify({
+      sub: id,
+      exp: Math.floor(Date.now() / 1000) + 86400,
+      ...(adminPasswordHash ? { passwordBinding: bindPassword(adminPasswordHash) } : {}),
+    }),
   ).toString('base64url');
   return prefix + payload + '.' + signature(payload);
 }
 export function isEmailToken(token: string) {
   return token.startsWith(prefix);
 }
-export function emailSubject(token: string) {
+export function readEmailToken(token: string): EmailSession {
   const parts = token.split('.');
   if (parts.length !== 3 || parts[0] !== 'kb1' || parts[1].length > 512)
     throw new UnauthorizedException('Invalid token');
@@ -65,7 +76,38 @@ export function emailSubject(token: string) {
     p.exp <= Date.now() / 1000
   )
     throw new UnauthorizedException('Session expired');
-  return p.sub as string;
+  if (p.passwordBinding !== undefined && typeof p.passwordBinding !== 'string')
+    throw new UnauthorizedException('Invalid session');
+  return p as EmailSession;
+}
+export function emailSubject(token: string) {
+  return readEmailToken(token).sub;
+}
+export function assertPasswordBinding(session: EmailSession, passwordHash: string) {
+  const expected = Buffer.from(bindPassword(passwordHash));
+  const received = Buffer.from(session.passwordBinding || '');
+  if (expected.length !== received.length || !timingSafeEqual(expected, received))
+    throw new UnauthorizedException('Administrator session expired. Sign in again.');
+}
+export function configuredAdminCredentials(env: NodeJS.ProcessEnv) {
+  const email = env.AUTH_ADMIN_EMAIL?.trim().toLowerCase();
+  const password = env.AUTH_ADMIN_PASSWORD;
+  if (!email && !password) return undefined;
+  if (
+    !email ||
+    !password ||
+    !z.string().email().max(254).safeParse(email).success ||
+    password.length < 12 ||
+    password.length > 128
+  )
+    throw Error(
+      'Configure both AUTH_ADMIN_EMAIL and AUTH_ADMIN_PASSWORD (12–128 characters).',
+    );
+  if (!env.AUTH_JWT_SECRET || Buffer.byteLength(env.AUTH_JWT_SECRET) < 32)
+    throw Error(
+      'Configured local administrator requires AUTH_JWT_SECRET (32+ characters).',
+    );
+  return { email, password };
 }
 export function emailAuthAvailable() {
   secret();

@@ -108,3 +108,10 @@ Read-only production audit of v0.14.1 at krikbuzz-yidd.onrender.com:
 - Existing HTTP contract integration with database/Redis doubles passed, including administrator email login, fan rejection in admin-only mode, normal fan login, protected simulation route, ordered replay, 50 localhost WebSocket clients and chat. Hybrid API, match-selection/score tests (1,000 simulated deliveries), navigation/render checks and 3 deployment-check tests also passed.
 - No existing source file was removed. The separate test-account SQL is not included and no test credentials or secret values are shipped in the application.
 - Real Google OAuth, hosted email/password login, production Supabase and deployment require verification with the owner’s own configuration. No production load testing performed.
+
+## v0.19.4 configured local administrator
+- 25 focused unit/configuration tests passed: credential provisioning, idempotence, password rotation, old password/session rejection, fan/OAuth/suspended collision handling, missing environment values, Google access checks, and runtime configuration.
+- Full Nest HTTP contract with database/Redis doubles passed, including actual login with both original and rotated local admin credentials, invalidation of the old admin token, fan denial, regular fan registration, predictions, chat and ordered replay.
+- Admin/fan static sign-in render checks passed (masked password with accessible show button, busy controls, Google login still present). The click behavior is implemented in React, but was not exercised on a real browser or physical device.
+- All three deployment diagnostic tests passed. All pre-existing source files and the Prisma schema/migrations are preserved. No actual Supabase/Render account or Google sign-in was accessed or verified.
+- Private environment values are not included in the release. Existing pre-v0.19.4 local administrator tokens require a new sign-in.

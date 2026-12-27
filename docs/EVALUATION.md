@@ -16,7 +16,7 @@ Use the existing Render Docker web service. Preserve DATABASE_URL, Google OAuth 
 | AI_MODEL | Provider's actual model identifier |
 | AI_AUTO_COMMENTARY | true |
 | AUTH_ADMIN_EMAIL | Optional dedicated local admin email, different from existing Google accounts |
-| AUTH_ADMIN_PASSWORD | Optional strong password, 12–128 characters, matching the dedicated admin email |
+| AUTH_ADMIN_PASSWORD | Optional strong password, 12–128 characters; synchronized to the dedicated local ADMIN at server startup |
 
 Generate a secret locally with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`. Copy only the result to Render's private Environment. Never commit credentials. An existing verified Google administrator may call the simulate endpoint using its bearer token; local signup cannot set role. Optional local-admin configuration creates a new account at startup; it refuses a collision with an existing fan or Google identity, and refuses a mismatched password rather than overwriting existing records. After successful admin creation, the same credentials may be retained or the bootstrap pair removed together. Email accounts use scrypt and time-limited HMAC-signed bearer tokens, not an OAuth token. Keep the signing secret stable; rotation invalidates local sessions. Local email signups are not email-verified and must not be treated as identity proof; Google admins still require the existing verified identity/allowlist. Account recovery and email confirmation are outside the evaluation contract. 
 

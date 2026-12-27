@@ -22,12 +22,14 @@ import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import { parse, uniqueError } from './security';
 import {
-  emailSubject,
+  readEmailToken,
+  assertPasswordBinding,
   isEmailToken,
   issueEmailToken,
   hashEmailPassword,
   checkEmailPassword,
   emailAuthAvailable,
+  configuredAdminCredentials,
 } from './email-auth';
 import { Reflector } from '@nestjs/core';
 import { Db } from './db';
@@ -67,40 +69,56 @@ export class AuthService {
     return { ...user, points: wallet.available };
   }
   async provisionAdmin() {
-    const email = process.env.AUTH_ADMIN_EMAIL?.trim().toLowerCase(),
-      password = process.env.AUTH_ADMIN_PASSWORD;
-    if (!email && !password) return;
-    if (
-      !email ||
-      !password ||
-      !z.string().email().safeParse(email).success ||
-      password.length < 12 ||
-      password.length > 128
-    )
-      throw Error(
-        'Configure a valid AUTH_ADMIN_EMAIL and AUTH_ADMIN_PASSWORD (12–128 characters)',
-      );
-    emailAuthAvailable();
-    const existing = await this.db.user.findUnique({ where: { email } });
-    if (existing) {
-      if (
-        existing.authSubject ||
-        existing.role !== 'ADMIN' ||
-        !(await checkEmailPassword(password, existing.passwordHash))
-      )
-        throw Error(
-          'Local admin email collision or password mismatch; choose a new email or rotate credentials explicitly',
-        );
-      return;
+    const credentials = configuredAdminCredentials(process.env);
+    if (!credentials) return 'not configured';
+    const { email, password } = credentials;
+    // Only server configuration can create or rotate a dedicated local admin.
+    // Never attach a password to an OAuth account, promote a fan, or unsuspend a user.
+    // Conditional writes handle overlapping startup attempts without overwriting role changes.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const existing = await this.db.user.findUnique({ where: { email } });
+      if (existing) {
+        if (existing.authSubject || existing.role !== 'ADMIN')
+          throw Error(
+            'AUTH_ADMIN_EMAIL belongs to a fan or Google account. Choose a different dedicated local admin email.',
+          );
+        if (existing.suspended)
+          throw Error(
+            'Configured local administrator is suspended. Review the account before deployment.',
+          );
+        if (await checkEmailPassword(password, existing.passwordHash)) return 'ready';
+        const updated = await this.db.user.updateMany({
+          where: {
+            id: existing.id,
+            email,
+            role: 'ADMIN',
+            authSubject: null,
+            suspended: false,
+            passwordHash: existing.passwordHash,
+          },
+          data: { passwordHash: await hashEmailPassword(password) },
+        });
+        if (updated.count === 1) return 'password synchronized';
+        continue;
+      }
+      try {
+        await this.db.user.create({
+          data: {
+            email,
+            name: 'Match administrator',
+            role: 'ADMIN',
+            passwordHash: await hashEmailPassword(password),
+          },
+        });
+        return 'created';
+      } catch (error) {
+        if ((error as { code?: string })?.code !== 'P2002') throw error;
+        // Another replica may have created the same account. Recheck its role and hash.
+      }
     }
-    await this.db.user.create({
-      data: {
-        email,
-        name: 'Match administrator',
-        role: 'ADMIN',
-        passwordHash: await hashEmailPassword(password),
-      },
-    });
+    throw Error(
+      'Configured local administrator changed during startup. Retry with consistent environment settings.',
+    );
   }
   async signup(p: { email: string; password: string; name: string }) {
     const email = p.email.toLowerCase();
@@ -110,7 +128,9 @@ export class AuthService {
         .split(',')
         .some((x) => x.trim().toLowerCase() === email)
     )
-      throw new ConflictException('Use Google sign-in for this account');
+      throw new ConflictException(
+        'This email is reserved. Sign in using your existing account.',
+      );
     try {
       const user = await this.db.user.create({
         data: {
@@ -141,7 +161,7 @@ export class AuthService {
       throw new ForbiddenException('Administrator access required');
     const { id, email, name, role, points } = row;
     return {
-      token: issueEmailToken(id),
+      token: issueEmailToken(id, role === 'ADMIN' ? row.passwordHash : undefined),
       user: await this.publicProfile({ id, email, name, role, points }),
     };
   }
@@ -149,13 +169,16 @@ export class AuthService {
     if (!auth?.startsWith('Bearer ')) throw new UnauthorizedException('Sign in required');
     const token = auth.slice(7);
     if (isEmailToken(token)) {
+      const session = readEmailToken(token);
       const u = await this.db.user.findUnique({
-        where: { id: emailSubject(token) },
+        where: { id: session.sub },
         select: { ...userSelect, suspended: true, passwordHash: true, authSubject: true },
       });
       if (!u || u.authSubject || !u.passwordHash.startsWith('scrypt:'))
         throw new UnauthorizedException('Invalid session');
       if (u.suspended) throw new ForbiddenException('Account suspended');
+      if (u.role === 'ADMIN' || session.passwordBinding)
+        assertPasswordBinding(session, u.passwordHash);
       const { passwordHash, authSubject, suspended, ...user } = u;
       return user;
     }

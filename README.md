@@ -1,4 +1,6 @@
-# Krikbuzz Live — v0.19.3
+# Krikbuzz Live — v0.19.4
+
+**v0.19.4:** The password visibility toggle is available on fan and admin email forms. Server-side startup creates the configured local administrator or synchronizes the password for an existing unsuspended local administrator. See [administrator setup](docs/ADMIN-SETUP.md). No new database migration is needed.
 
 **v0.19.3:** The admin control centre now supports administrator email/password sign-in directly at /admin alongside Google OAuth. Existing account roles and password hashes are preserved; no migration is required.
 
